@@ -57,7 +57,7 @@ def finalize_live_clips():
                         preset=e["preset"], crop_pos=e["crop_pos"], name=((e["name"] or "Clip") + " (final)")[:200])
         try:
             with db.conn() as c:
-                user = c.execute("SELECT id, username, display_name, role, is_active FROM users WHERE id=%s", (e["created_by"],)).fetchone()
+                user = c.execute("SELECT id, username, display_name, role, roles, is_active FROM users WHERE id=%s", (e["created_by"],)).fetchone()
                 if not user or not user["is_active"]:
                     continue
                 final = EX.build_export(c, user, body, None)

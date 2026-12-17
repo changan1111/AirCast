@@ -54,7 +54,7 @@ def _get(c, eid, lock=False):
 
 
 def _owner_or_admin(r, user):
-    if user["role"] != "admin" and r["created_by"] != user["id"]:
+    if not security.has_role(user, "admin") and r["created_by"] != user["id"]:
         raise HTTPException(403, "only the creator or an administrator can do this")
 
 

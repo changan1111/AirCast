@@ -62,7 +62,7 @@ def create(body: PendingIn, request: Request, user=Depends(security.require_edit
 @router.get("")
 def list_pending(mine: bool = True, user=Depends(security.require_user)):
     with db.conn() as c:
-        if mine and user["role"] != "admin":
+        if mine and not security.has_role(user, "admin"):
             rows = c.execute("SELECT %s %sWHERE pc.created_by=%%s ORDER BY pc.id DESC LIMIT 100" % (COLS, FROM), (user["id"],)).fetchall()
         else:
             rows = c.execute("SELECT %s %sORDER BY pc.id DESC LIMIT 100" % (COLS, FROM)).fetchall()
@@ -75,7 +75,7 @@ def cancel(pid: int, request: Request, user=Depends(security.require_editor)):
         p = c.execute("SELECT id, created_by, state FROM pending_clips WHERE id=%s FOR UPDATE", (pid,)).fetchone()
         if not p:
             raise HTTPException(404, "not found")
-        if user["role"] != "admin" and p["created_by"] != user["id"]:
+        if not security.has_role(user, "admin") and p["created_by"] != user["id"]:
             raise HTTPException(403, "only the requester or an administrator can do this")
         if p["state"] != "waiting":
             raise HTTPException(409, "this request is already %s" % p["state"])

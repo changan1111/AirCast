@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, fmtBytes, fmtDate, LiveDetail, LiveItem, PendingClip, Recording } from "../api";
+import { api, hasRole, fmtBytes, fmtDate, LiveDetail, LiveItem, PendingClip, Recording } from "../api";
 import { useAuth } from "../auth";
 import Markers from "./Markers";
 import PageHead from "../components/PageHead";
@@ -67,7 +67,7 @@ function LivePlayer({ id, inTc, outTc, preset, onUse }: { id: number; inTc: stri
 
 export default function Live() {
   const { user } = useAuth();
-  const canMake = user?.role === "admin" || user?.role === "editor";
+  const canMake = hasRole(user, "admin", "editor");
   const [growing, setGrowing] = useState<Recording[]>([]);
   const [items, setItems] = useState<PendingClip[]>([]);
   const [f, setF] = useState({ rec: "", inTc: "", outTc: "", untilEnd: false, instant: false, preset: "landscape", name: "" });

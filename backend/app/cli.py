@@ -1,4 +1,4 @@
-"""python -m app.cli migrate | create-user USERNAME ROLE | scan"""
+"""python -m app.cli migrate | create-user USERNAME ROLE[,ROLE...] | scan"""
 import getpass
 import sys
 
@@ -12,15 +12,18 @@ def main():
         print("applied:", done or "nothing to do")
     elif cmd == "create-user":
         if len(sys.argv) < 4:
-            sys.exit("usage: python -m app.cli create-user USERNAME ROLE(admin|editor|approver) [DISPLAY NAME]")
-        username, role = sys.argv[2].lower(), sys.argv[3]
+            sys.exit("usage: python -m app.cli create-user USERNAME ROLE[,ROLE...] (admin|editor|approver, e.g. admin,editor) [DISPLAY NAME]")
+        username = sys.argv[2].lower()
+        roles = sorted({r.strip().lower() for r in sys.argv[3].split(",") if r.strip()})
+        if not roles or any(r not in ("admin", "editor", "approver") for r in roles):
+            sys.exit("ROLE must be one or more of admin, editor, approver (comma separated)")
         display = " ".join(sys.argv[4:]) or username
         import os
         pw = os.environ.get("AIRCAST_NEW_PASSWORD") or getpass.getpass("Password: ")
         security.check_password_policy(pw)
         with db.conn() as c:
-            c.execute("INSERT INTO users(username, display_name, password_hash, role) VALUES (%s,%s,%s,%s)",
-                      (username, display, security.hash_password(pw), role))
+            c.execute("INSERT INTO users(username, display_name, password_hash, role, roles) VALUES (%s,%s,%s,%s,%s)",
+                      (username, display, security.hash_password(pw), roles[0], roles))
         print("created", username)
     elif cmd == "scan":
         from .services_indexer import scan_once

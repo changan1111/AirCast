@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { listDrafts } from "./drafts";
-import { api, LicenseInfo } from "./api";
+import { api, hasRole, LicenseInfo } from "./api";
 import { useAuth } from "./auth";
 import Admin from "./pages/Admin";
 import Editor from "./pages/Editor";
@@ -99,20 +99,20 @@ export default function App() {
         <Link to="/" className="brand" aria-label="ClipCast home"><img src="/clipcast-logo.png" alt="ClipCast" className="brand-logo" /></Link>
         <nav aria-label="Main">
           <NavLink to="/" end><Icon name="library" />Recordings</NavLink>
-          {(user.role === "admin" || user.role === "editor") && <NavLink to="/live"><Icon name="live" />Live</NavLink>}
+          {hasRole(user, "admin", "editor") && <NavLink to="/live"><Icon name="live" />Live</NavLink>}
           <NavLink to="/exports"><Icon name="exports" />Exports</NavLink>
-          {(user.role === "admin" || user.role === "approver") && <NavLink to="/review"><Icon name="review" />Review</NavLink>}
-          {user.role === "admin" && <NavLink to="/admin"><Icon name="admin" />Admin</NavLink>}
+          {hasRole(user, "admin", "approver") && <NavLink to="/review"><Icon name="review" />Review</NavLink>}
+          {hasRole(user, "admin") && <NavLink to="/admin"><Icon name="admin" />Admin</NavLink>}
         </nav>
         {resume && <Link to={`/rec/${resume.id}`} className="resume" title="Your marks and settings are kept. Click to go back to this recording.">✎ Continue editing · {resume.filename}</Link>}
         <span className="spacer" />
         <div className="userchip">
           <span className="avatar" aria-hidden="true">{initials(user.display_name || user.username)}</span>
-          <span className="uname">{user.display_name}<span className="urole">{user.role}</span></span>
+          <span className="uname">{user.display_name}<span className="urole">{user.roles.join(", ")}</span></span>
           <button onClick={logout}>Sign out</button>
         </div>
       </header>
-      <LicenseBanner isAdmin={user.role === "admin"} />
+      <LicenseBanner isAdmin={hasRole(user, "admin")} />
       <main>
         <Routes>
           <Route path="/" element={<Library />} />
@@ -121,8 +121,8 @@ export default function App() {
           <Route path="/pending" element={<Navigate to="/live" replace />} />
           <Route path="/exports" element={<Exports />} />
           <Route path="/exports/:id" element={<ExportDetail />} />
-          {(user.role === "admin" || user.role === "approver") && <Route path="/review" element={<Review />} />}
-          {user.role === "admin" && <Route path="/admin" element={<Admin />} />}
+          {hasRole(user, "admin", "approver") && <Route path="/review" element={<Review />} />}
+          {hasRole(user, "admin") && <Route path="/admin" element={<Admin />} />}
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>
       </main>

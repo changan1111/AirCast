@@ -12,7 +12,7 @@ router = APIRouter(prefix="/api/jobs", tags=["jobs"])
 def list_jobs(state: Optional[str] = None, type: Optional[str] = None, limit: int = Query(100, ge=1, le=500),
               user=Depends(security.require_user)):
     where, args = [], []
-    if user["role"] != "admin":
+    if not security.has_role(user, "admin"):
         where.append("created_by=%s")
         args.append(user["id"])
     if state:
@@ -33,7 +33,7 @@ def _guard(c, job_id, user):
     j = c.execute("SELECT created_by FROM jobs WHERE id=%s", (job_id,)).fetchone()
     if not j:
         raise HTTPException(404, "job not found")
-    if user["role"] != "admin" and j["created_by"] != user["id"]:
+    if not security.has_role(user, "admin") and j["created_by"] != user["id"]:
         raise HTTPException(403, "only the creator or an administrator can do this")
 
 

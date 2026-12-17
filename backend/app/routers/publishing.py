@@ -536,7 +536,7 @@ def oauth_callback(family: str, request: Request, code: Optional[str] = None, st
     try:
         creds = oauth.exchange_code(http, family, code, st["code_verifier"])
         with db.conn() as c:
-            user = c.execute("SELECT * FROM users WHERE id=%s AND is_active AND role='admin'", (st["user_id"],)).fetchone()
+            user = c.execute("SELECT * FROM users WHERE id=%s AND is_active AND 'admin' = ANY(roles)", (st["user_id"],)).fetchone()
             if not user:
                 return RedirectResponse(back + "oauth=error&msg=not+an+administrator")
             if family == "meta":

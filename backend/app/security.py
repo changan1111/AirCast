@@ -99,7 +99,7 @@ def _load_session(request: Request):
         return None, None
     with db.conn() as c:
         row = c.execute(
-            "SELECT s.*, u.username, u.display_name, u.role, u.is_active, u.must_change_password "
+            "SELECT s.*, u.username, u.display_name, u.role, u.roles, u.is_active, u.must_change_password "
             "FROM sessions s JOIN users u ON u.id = s.user_id "
             "WHERE s.token_hash=%s AND s.revoked_at IS NULL AND s.expires_at > now() "
             "AND s.last_seen_at > now() - make_interval(mins => %s)",
@@ -108,7 +108,7 @@ def _load_session(request: Request):
             return None, None
         c.execute("UPDATE sessions SET last_seen_at=now() WHERE id=%s", (row["id"],))
     user = {"id": row["user_id"], "username": row["username"], "display_name": row["display_name"],
-            "role": row["role"], "must_change_password": row["must_change_password"]}
+            "role": row["role"], "roles": list(row["roles"]), "must_change_password": row["must_change_password"]}
     return user, row
 
 
@@ -128,9 +128,14 @@ def require_user(user=Depends(current)):
     return user
 
 
+def has_role(user, *roles):
+    """True if the user holds at least one of the given roles."""
+    return bool(set(user.get("roles") or [user["role"]]) & set(roles))
+
+
 def require_roles(*roles):
     def dep(user=Depends(current)):
-        if user["role"] not in roles:
+        if not has_role(user, *roles):
             raise HTTPException(403, "insufficient permissions")
         return user
     return dep

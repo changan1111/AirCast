@@ -7,7 +7,7 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
 def _user_out(u):
-    return {"id": u["id"], "username": u["username"], "display_name": u["display_name"], "role": u["role"],
+    return {"id": u["id"], "username": u["username"], "display_name": u["display_name"], "role": u["role"], "roles": list(u["roles"]),
             "must_change_password": u.get("must_change_password", False)}
 
 

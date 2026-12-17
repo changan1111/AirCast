@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, ExportRow, fmtBytes, fmtDate } from "../api";
+import { api, ExportRow, hasRole, fmtBytes, fmtDate } from "../api";
 import { useAuth } from "../auth";
 import PageHead from "../components/PageHead";
 
@@ -74,8 +74,8 @@ export default function Exports() {
                 <td className="actions">
                   {e.state === "ready" && <><Link className="btn" to={`/exports/${e.id}`}>Review</Link> <button onClick={() => setOpen(open === e.id ? null : e.id)}>{open === e.id ? "Hide" : "Quick view"}</button> <a className="btn" href={`/api/exports/${e.id}/download`}>Download {e.output_size ? fmtBytes(e.output_size) : ""}</a>
                     {window.aircastElectron && <button title="Drag this into Final Cut Pro or Finder" draggable onDragStart={(ev) => { ev.preventDefault(); dragToDesktop(e.id); }}>⠿ Drag to FCP</button>}</>}
-                  {(e.state === "queued" || e.state === "running") && (user?.role === "admin" || e.created_by === user?.id) && <button onClick={() => act(e.id, "cancel")}>Cancel</button>}
-                  {(e.state === "failed" || e.state === "cancelled") && (user?.role === "admin" || e.created_by === user?.id) && <button onClick={() => act(e.id, "retry")}>Retry</button>}
+                  {(e.state === "queued" || e.state === "running") && (hasRole(user, "admin") || e.created_by === user?.id) && <button onClick={() => act(e.id, "cancel")}>Cancel</button>}
+                  {(e.state === "failed" || e.state === "cancelled") && (hasRole(user, "admin") || e.created_by === user?.id) && <button onClick={() => act(e.id, "retry")}>Retry</button>}
                 </td>
               </tr>
               {open === e.id && e.state === "ready" && (

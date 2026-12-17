@@ -1,4 +1,9 @@
-export interface User { id: number; username: string; display_name: string; role: "admin" | "editor" | "approver"; must_change_password: boolean }
+export type Role = "admin" | "editor" | "approver";
+export const ALL_ROLES: Role[] = ["admin", "editor", "approver"];
+export interface User { id: number; username: string; display_name: string; role: Role; roles: Role[]; must_change_password: boolean }
+/** True if the user holds at least one of the given roles. */
+export const hasRole = (u: { roles?: Role[]; role?: Role } | null | undefined, ...r: Role[]) =>
+  !!u && r.some((x) => (u.roles ?? (u.role ? [u.role] : [])).includes(x));
 
 let csrf = "";
 export const setCsrf = (t: string) => { csrf = t; };

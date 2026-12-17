@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api, ExportRow, fmtBytes, fmtDate, upload } from "../api";
+import { api, ExportRow, hasRole, fmtBytes, fmtDate, upload } from "../api";
 import { useAuth } from "../auth";
 import PublishPanel from "../components/PublishPanel";
 
@@ -33,9 +33,9 @@ export default function ExportDetail() {
   useEffect(() => { load(); const iv = setInterval(() => { if (!dirty.current) load(); }, 3000); return () => clearInterval(iv); }, [load]);
 
   if (!e) return <div>{err ? <div className="error">{err}</div> : <span className="muted">Loading…</span>}</div>;
-  const mine = user?.role === "admin" || e.created_by === user?.id;
+  const mine = hasRole(user, "admin") || e.created_by === user?.id;
   const fps = e.fps_num / e.fps_den;
-  const canReview = (user?.role === "admin" || user?.role === "approver") && e.review_state === "submitted" && (e as any).submitted_by !== user?.id;
+  const canReview = hasRole(user, "admin", "approver") && e.review_state === "submitted" && (e as any).submitted_by !== user?.id;
   const wrap = async (f: () => Promise<any>, okMsg?: string) => {
     setErr(""); setOk("");
     try { const r = await f(); if (r && r.id) setE(r); if (okMsg) setOk(okMsg); setV((x) => x + 1); return r; } catch (ex: any) { setErr(ex.message); }

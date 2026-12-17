@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, fmtDate, LicenseInfo, Recording, upload } from "../api";
+import { api, ALL_ROLES, fmtDate, LicenseInfo, Recording, Role, upload } from "../api";
 import PageHead from "../components/PageHead";
 
 type Tab = "status" | "users" | "branding" | "publishing" | "licence" | "jobs" | "audit";
@@ -62,22 +62,28 @@ function Status() {
 function Users() {
   const [rows, setRows] = useState<any[]>([]);
   const [err, setErr] = useState(""), [ok, setOk] = useState("");
-  const [f, setF] = useState({ username: "", display_name: "", password: "", role: "editor" });
+  const [f, setF] = useState({ username: "", display_name: "", password: "", roles: ["editor"] as Role[] });
   const load = () => api("GET", "/api/admin/users").then((d: any) => setRows(d.items)).catch((e) => setErr(e.message));
   useEffect(() => { load(); }, []);
   const create = async () => {
     setErr(""); setOk("");
-    try { await api("POST", "/api/admin/users", f); setOk(`User ${f.username} created. They must change the password at first sign-in.`); setF({ username: "", display_name: "", password: "", role: "editor" }); load(); }
+    try { await api("POST", "/api/admin/users", f); setOk(`User ${f.username} created. They must change the password at first sign-in.`); setF({ username: "", display_name: "", password: "", roles: ["editor"] }); load(); }
     catch (e: any) { setErr(e.message); }
+  };
+  const toggle = (u: any, r: Role) => {
+    const has = u.roles.includes(r);
+    const next = has ? u.roles.filter((x: Role) => x !== r) : [...u.roles, r];
+    if (next.length === 0) { setErr("A user needs at least one role."); return; }
+    patch(u.id, { roles: next });
   };
   const patch = async (id: number, body: any) => { setErr(""); try { await api("PATCH", `/api/admin/users/${id}`, body); load(); } catch (e: any) { setErr(e.message); } };
   return (
     <div>
       {err && <div className="error">{err}</div>}{ok && <div className="okbox">{ok}</div>}
-      <table className="grid"><thead><tr><th>User</th><th>Name</th><th>Role</th><th>Active</th><th>Last sign-in</th><th></th></tr></thead>
+      <table className="grid"><thead><tr><th>User</th><th>Name</th><th>Roles</th><th>Active</th><th>Last sign-in</th><th></th></tr></thead>
         <tbody>{rows.map((u) => (
           <tr key={u.id}><td className="mono">{u.username}</td><td>{u.display_name}</td>
-            <td><select value={u.role} onChange={(e) => patch(u.id, { role: e.target.value })}><option>admin</option><option>editor</option><option>approver</option></select></td>
+            <td>{ALL_ROLES.map((r) => <label key={r} style={{ marginRight: 10, whiteSpace: "nowrap" }}><input type="checkbox" checked={u.roles.includes(r)} onChange={() => toggle(u, r)} /> {r}</label>)}</td>
             <td>{u.is_active ? "yes" : <b className="err">disabled</b>}</td><td>{fmtDate(u.last_login_at)}</td>
             <td className="actions"><button onClick={() => patch(u.id, { is_active: !u.is_active })}>{u.is_active ? "Disable" : "Enable"}</button>{" "}
               <button onClick={() => { const p = prompt(`New temporary password for ${u.username} (12+ chars, upper/lower, digit):`); if (p) patch(u.id, { password: p }); }}>Reset password</button></td></tr>
@@ -87,8 +93,8 @@ function Users() {
         <input placeholder="username" value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} />
         <input placeholder="display name" value={f.display_name} onChange={(e) => setF({ ...f, display_name: e.target.value })} />
         <input placeholder="temporary password" type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
-        <select value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })}><option>editor</option><option>approver</option><option>admin</option></select>
-        <button className="primary" onClick={create} disabled={!f.username || !f.password}>Create</button>
+        {ALL_ROLES.map((r) => <label key={r} style={{ marginRight: 10, whiteSpace: "nowrap" }}><input type="checkbox" checked={f.roles.includes(r)} onChange={() => setF({ ...f, roles: f.roles.includes(r) ? f.roles.filter((x) => x !== r) : [...f.roles, r] })} /> {r}</label>)}
+        <button className="primary" onClick={create} disabled={!f.username || !f.password || f.roles.length === 0}>Create</button>
       </div>
     </div>
   );

@@ -94,3 +94,18 @@ Conventions: frames are **absolute timecode-space integers** (`in_frame` inclusi
 * `GET /api/recordings/{id}/proxy` and `GET /api/exports/{id}/media` support HTTP Range (206) for seeking; `/download` sets `Content-Disposition: attachment` and writes an audit event.
 * `GET /api/recordings` hides non-complete files unless `state=all` (or a specific state) is requested.
 * Login: 401 invalid; 429 after repeated failures within the window.
+
+
+. .\windows\_common.ps1
+Import-AirCastEnv ".\.env.windows"
+cd backend
+.\.venv\Scripts\python.exe -m app.cli migrate
+cd ..\frontend
+npm run build
+cd ..
+
+
+cd ~/AirCast        # use your actual AirCast folder path
+set -a; . ./.env.mac; set +a
+(cd backend && .venv/bin/python -m app.cli migrate)
+(cd frontend && npm run build)

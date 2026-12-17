@@ -9,7 +9,7 @@ from fractions import Fraction
 
 from fastapi import HTTPException
 
-from . import audit, db
+from . import audit, db, security
 from . import services_jobs as jobs
 from . import services_live as SL
 from .config import get_settings
@@ -59,12 +59,12 @@ def _try(pc):
     pid = pc["id"]
     with db.conn() as c:
         rec = c.execute("SELECT * FROM recordings WHERE id=%s", (pc["recording_id"],)).fetchone()
-        user = c.execute("SELECT id, username, display_name, role, is_active FROM users WHERE id=%s", (pc["created_by"],)).fetchone()
+        user = c.execute("SELECT id, username, display_name, role, roles, is_active FROM users WHERE id=%s", (pc["created_by"],)).fetchone()
     age_min = (datetime.now(timezone.utc) - pc["created_at"]).total_seconds() / 60
     if not user or not user["is_active"]:
         _finish(pid, "failed", "The person who asked for this clip is no longer active")
         return False
-    if user["role"] not in ("admin", "editor"):
+    if not security.has_role(user, "admin", "editor"):
         _finish(pid, "failed", "The person who asked for this clip can no longer make clips")
         return False
     if age_min > s.pending_max_wait_minutes:

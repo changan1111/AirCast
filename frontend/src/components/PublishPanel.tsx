@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, ApiError, ExportRow, fmtDate, PLATFORM_NAME, Publication, TargetPlatform } from "../api";
+import { api, ApiError, hasRole, ExportRow, fmtDate, PLATFORM_NAME, Publication, TargetPlatform } from "../api";
 import { useAuth } from "../auth";
 
 const BADGE: Record<string, string> = { published: "ok", dry_run_done: "muted", queued: "warn", running: "warn", waiting: "warn", failed: "bad", cancelled: "muted", needs_attention: "bad" };
@@ -7,7 +7,7 @@ const LABEL: Record<string, string> = { published: "Published", dry_run_done: "D
 
 export default function PublishPanel({ exp }: { exp: ExportRow }) {
   const { user } = useAuth();
-  const canPublish = user?.role === "admin" || user?.role === "approver";
+  const canPublish = hasRole(user, "admin", "approver");
   const [targets, setTargets] = useState<{ enabled: boolean; platforms: TargetPlatform[] } | null>(null);
   const [pubs, setPubs] = useState<Publication[]>([]);
   const [sel, setSel] = useState<Record<number, boolean>>({});
@@ -98,7 +98,7 @@ export default function PublishPanel({ exp }: { exp: ExportRow }) {
                 {canPublish && ["failed"].includes(p.state) && <button onClick={() => act(p, "retry")}>Retry</button>}
                 {canPublish && p.state === "waiting" && <button onClick={() => act(p, "retry")}>Retry now</button>}
                 {canPublish && ["queued", "waiting"].includes(p.state) && <button onClick={() => act(p, "cancel")}>Cancel</button>}
-                {user?.role === "admin" && ["needs_attention", "published"].includes(p.state) && <button onClick={() => resolve(p)}>Resolve…</button>}
+                {hasRole(user, "admin") && ["needs_attention", "published"].includes(p.state) && <button onClick={() => resolve(p)}>Resolve…</button>}
               </td>
             </tr>
           ))}

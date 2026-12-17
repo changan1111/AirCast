@@ -97,15 +97,45 @@ class ExportIn(BaseModel):
         return [PieceIn(recording_id=self.anchor_recording_id, in_frame=self.in_frame, out_frame=self.out_frame)]
 
 
+ALLOWED_ROLES = ("admin", "editor", "approver")
+
+
+def _clean_roles(roles, role, required):
+    if roles is None and role is not None:
+        roles = [role]
+    if roles is None:
+        if required:
+            raise ValueError("at least one role is required")
+        return None
+    out = sorted({r for r in roles}, key=ALLOWED_ROLES.index) if all(r in ALLOWED_ROLES for r in roles) else None
+    if out is None:
+        raise ValueError("roles must be from: admin, editor, approver")
+    if not out:
+        raise ValueError("at least one role is required")
+    return out
+
+
 class UserCreateIn(BaseModel):
     username: str = Field(min_length=3, max_length=50, pattern=r"^[A-Za-z0-9._-]+$")
     display_name: str = Field(min_length=1, max_length=100)
     password: str
-    role: str = Field(pattern="^(admin|editor|approver)$")
+    role: Optional[str] = Field(default=None, pattern="^(admin|editor|approver)$")      # old single-role field, still accepted
+    roles: Optional[List[str]] = None
+
+    @model_validator(mode="after")
+    def _roles(self):
+        self.roles = _clean_roles(self.roles, self.role, required=True)
+        return self
 
 
 class UserPatchIn(BaseModel):
     display_name: Optional[str] = None
-    role: Optional[str] = Field(default=None, pattern="^(admin|editor|approver)$")
+    role: Optional[str] = Field(default=None, pattern="^(admin|editor|approver)$")      # old single-role field, still accepted
+    roles: Optional[List[str]] = None
     is_active: Optional[bool] = None
     password: Optional[str] = None
+
+    @model_validator(mode="after")
+    def _roles(self):
+        self.roles = _clean_roles(self.roles, self.role, required=False)
+        return self

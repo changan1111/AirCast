@@ -35,7 +35,7 @@ def add_marker(body: MarkerIn, user=Depends(security.require_editor)):
 def delete_marker(mid: int, user=Depends(security.require_editor)):
     with db.conn() as c:
         row = c.execute("DELETE FROM live_markers WHERE id=%s AND (created_by=%s OR %s) RETURNING id",
-                        (mid, user["id"], user["role"] == "admin")).fetchone()
+                        (mid, user["id"], security.has_role(user, "admin"))).fetchone()
     if not row:
         raise HTTPException(404, "marker not found, or it belongs to someone else")
     return {"ok": True}

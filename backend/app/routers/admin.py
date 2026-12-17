@@ -47,7 +47,7 @@ def scan_now(request: Request, user=Depends(security.require_admin)):
 @router.get("/users")
 def list_users(user=Depends(security.require_admin)):
     with db.conn() as c:
-        rows = c.execute("SELECT id, username, display_name, role, is_active, created_at, last_login_at FROM users ORDER BY username").fetchall()
+        rows = c.execute("SELECT id, username, display_name, role, roles, is_active, created_at, last_login_at FROM users ORDER BY username").fetchall()
     return {"items": rows}
 
 
@@ -58,10 +58,10 @@ def create_user(body: UserCreateIn, request: Request, user=Depends(security.requ
         L.check_user_slot(c)
         if c.execute("SELECT 1 FROM users WHERE username=%s", (body.username.lower(),)).fetchone():
             raise HTTPException(409, "username already exists")
-        u = c.execute("INSERT INTO users(username, display_name, password_hash, role, must_change_password) VALUES (%s,%s,%s,%s,true) RETURNING id",
-                      (body.username.lower(), body.display_name, security.hash_password(body.password), body.role)).fetchone()
+        u = c.execute("INSERT INTO users(username, display_name, password_hash, role, roles, must_change_password) VALUES (%s,%s,%s,%s,%s,true) RETURNING id",
+                      (body.username.lower(), body.display_name, security.hash_password(body.password), body.roles[0], body.roles)).fetchone()
         audit.log(c, "user.created", user=user, target_type="user", target_id=u["id"], ip=security.client_ip(request),
-                  detail={"username": body.username.lower(), "role": body.role})
+                  detail={"username": body.username.lower(), "roles": body.roles})
     return {"id": u["id"]}
 
 
@@ -71,7 +71,7 @@ def patch_user(uid: int, body: UserPatchIn, request: Request, user=Depends(secur
         t = c.execute("SELECT * FROM users WHERE id=%s", (uid,)).fetchone()
         if not t:
             raise HTTPException(404, "user not found")
-        if uid == user["id"] and (body.is_active is False or (body.role and body.role != "admin")):
+        if uid == user["id"] and (body.is_active is False or (body.roles is not None and "admin" not in body.roles)):
             raise HTTPException(409, "you cannot disable or demote your own account")
         detail = {}
         if body.display_name is not None:
@@ -79,9 +79,9 @@ def patch_user(uid: int, body: UserPatchIn, request: Request, user=Depends(secur
             detail["display_name"] = body.display_name
         if body.is_active is True and not t["is_active"]:
             L.check_user_slot(c)
-        if body.role is not None:
-            c.execute("UPDATE users SET role=%s WHERE id=%s", (body.role, uid))
-            detail["role"] = body.role
+        if body.roles is not None:
+            c.execute("UPDATE users SET roles=%s WHERE id=%s", (body.roles, uid))
+            detail["roles"] = body.roles
         if body.is_active is not None:
             c.execute("UPDATE users SET is_active=%s WHERE id=%s", (body.is_active, uid))
             detail["is_active"] = body.is_active
