@@ -1,0 +1,21 @@
+{
+  "name": "aircast-desktop-shell",
+  "version": "1.9.1",
+  "description": "Optional thin desktop shell for ClipCast. Loads the same ClipCast web app you already run at http://localhost:8000 and adds one extra feature browsers cannot do: dragging a finished export straight onto Final Cut Pro's timeline or into Finder. It does not replace the normal ClipCast install, and it has no video, database or publishing code of its own \u2014 ClipCast itself must already be installed and running (see Install_AirCast_Mac.command / Install_AirCast_Windows.bat in the aircast folder).",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.0.0"
+  },
+  "build": {
+    "appId": "co.aircast.desktopshell",
+    "productName": "ClipCast Desktop",
+    "files": ["main.js", "preload.js", "assets/**"],
+    "mac": { "category": "public.app-category.video", "target": "dmg" },
+    "win": { "target": "nsis" }
+  }
+}

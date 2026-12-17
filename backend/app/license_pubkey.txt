@@ -1,0 +1,3 @@
+# AirCast licence PUBLIC key (safe to ship; it can only CHECK licences, never create them).
+# While no key is below, licensing is switched OFF and nothing is enforced.
+# Vendor: run  python tools/license_tool.py keygen  once, paste the public key line here (one line, no #), then build the customer package.

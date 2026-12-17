@@ -1,0 +1,133 @@
+{
+ "_help": "Phase 3 readiness (updated 2026-12-11 from official documentation). Set each status to YES, NO or UNKNOWN after checking the CURRENT docs; add who/when/link in note.",
+ "YouTube": [
+  {
+   "item": "Newsroom owns the channel; the owner can authorise once",
+   "status": "UNKNOWN",
+   "note": ""
+  },
+  {
+   "item": "Google Cloud project, YouTube Data API v3 enabled, OAuth web client created, redirect URI registered (real DNS name, https)",
+   "status": "UNKNOWN",
+   "note": ""
+  },
+  {
+   "item": "OAuth consent screen set to Production (Testing-mode refresh tokens expire ~7 days) or Internal (Workspace)",
+   "status": "UNKNOWN",
+   "note": ""
+  },
+  {
+   "item": "Sensitive-scope (youtube.upload) app verification requirement understood for your account type",
+   "status": "UNKNOWN",
+   "note": ""
+  },
+  {
+   "item": "videos.insert quota bucket checked in Cloud console (default ~100/day); extension requested if needed",
+   "status": "UNKNOWN",
+   "note": ""
+  },
+  {
+   "item": "Test upload with privacy=private succeeded via tools/publish_smoke_test.py",
+   "status": "UNKNOWN",
+   "note": ""
+  }
+ ],
+ "Facebook": [
+  {
+   "item": "Meta app + Business portfolio; Facebook Login for Business configuration",
+   "status": "UNKNOWN",
+   "note": ""
+  },
+  {
+   "item": "Page controlled by the newsroom; admin who can authorise available",
+   "status": "UNKNOWN",
+   "note": ""
+  },
+  {
+   "item": "App Review/Advanced Access: pages_show_list, pages_read_engagement, pages_manage_posts",
+   "status": "UNKNOWN",
+   "note": ""
+  },
+  {
+   "item": "Reels limits re-checked (length, 30 API posts/24 h, min 540x960)",
+   "status": "UNKNOWN",
+   "note": ""
+  },
+  {
+   "item": "Test Reel published via tools/publish_smoke_test.py on a test Page",
+   "status": "UNKNOWN",
+   "note": ""
+  }
+ ],
+ "Instagram": [
+  {
+   "item": "Instagram professional account linked to the Facebook Page",
+   "status": "UNKNOWN",
+   "note": ""
+  },
+  {
+   "item": "App Review: instagram_basic, instagram_content_publish",
+   "status": "UNKNOWN",
+   "note": ""
+  },
+  {
+   "item": "Resumable upload available (Facebook Login for Business) confirmed",
+   "status": "UNKNOWN",
+   "note": ""
+  },
+  {
+   "item": "Reel length and daily publishing limits re-checked (content_publishing_limit endpoint)",
+   "status": "UNKNOWN",
+   "note": ""
+  },
+  {
+   "item": "Test Reel published on a test account",
+   "status": "UNKNOWN",
+   "note": ""
+  }
+ ],
+ "X": [
+  {
+   "item": "Developer app; API access plan that allows posting with video; monthly cost approved",
+   "status": "UNKNOWN",
+   "note": ""
+  },
+  {
+   "item": "OAuth 2.0 user-context scopes confirmed (tweet.write, media.write, offline.access)",
+   "status": "UNKNOWN",
+   "note": ""
+  },
+  {
+   "item": "Video length/size limits for posting re-checked against the plan",
+   "status": "UNKNOWN",
+   "note": ""
+  },
+  {
+   "item": "Test post published (and deleted) via tools/publish_smoke_test.py",
+   "status": "UNKNOWN",
+   "note": ""
+  }
+ ],
+ "Cross-cutting": [
+  {
+   "item": "AIRCAST_TOKEN_ENC_KEY generated and backed up separately from the database",
+   "status": "UNKNOWN",
+   "note": ""
+  },
+  {
+   "item": "Public/DNS name with HTTPS for OAuth redirects resolves inside the network",
+   "status": "UNKNOWN",
+   "note": ""
+  },
+  {
+   "item": "Social team agrees who holds the approver role and who may publish",
+   "status": "UNKNOWN",
+   "note": ""
+  },
+  {
+   "item": "Dry-run rehearsal done for each platform before switching to live",
+   "status": "UNKNOWN",
+   "note": ""
+  }
+ ]
+}

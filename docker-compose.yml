@@ -1,0 +1,98 @@
+# AirCast Phase 1. Internal server only. Nothing but the web tier (443) is published.
+name: aircast
+
+x-backend: &backend
+  image: aircast-backend:${AIRCAST_VERSION:-1.0.0}
+  build: ./backend
+  restart: unless-stopped
+  env_file: .env
+  environment: &backend-env
+    AIRCAST_DATABASE_URL: postgresql://aircast:${AIRCAST_DB_PASSWORD}@db:5432/aircast
+    AIRCAST_NAS_ROOT: /nas/recordings
+    AIRCAST_DATA_DIR: /data
+    TZ: ${TZ:-UTC}
+  depends_on:
+    db: { condition: service_healthy }
+    migrate: { condition: service_completed_successfully }
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: aircast
+      POSTGRES_PASSWORD: ${AIRCAST_DB_PASSWORD}
+      POSTGRES_DB: aircast
+      TZ: ${TZ:-UTC}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aircast -d aircast"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    # no published ports: only containers on the compose network can reach the database
+
+  migrate:
+    <<: *backend
+    restart: "no"
+    command: ["python", "-m", "app.cli", "migrate"]
+    depends_on:
+      db: { condition: service_healthy }
+
+  api:
+    <<: *backend
+    volumes:
+      - data:/data                                       # API stores uploads (thumbnails, branding assets) and serves files
+      - ${AIRCAST_NAS_HOST_PATH}:/nas/recordings:ro      # READ-ONLY NAS mount
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8000/api/health',timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  worker:
+    <<: *backend
+    command: ["python", "-m", "app.worker"]
+    volumes:
+      - data:/data
+      - ${AIRCAST_NAS_HOST_PATH}:/nas/recordings:ro
+    stop_grace_period: 30s
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # ONE worker container per host: it runs AIRCAST_MAX_CONCURRENT_FFMPEG job threads.
+    # Do not use `deploy.replicas` or `--scale worker=N` on the same host.
+
+  indexer:
+    <<: *backend
+    command: ["python", "-m", "app.indexer"]
+    volumes:
+      - data:/data
+      - ${AIRCAST_NAS_HOST_PATH}:/nas/recordings:ro
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  web:
+    image: aircast-web:${AIRCAST_VERSION:-1.0.0}
+    build: ./frontend
+    restart: unless-stopped
+    environment:
+      AIRCAST_HOST: ${AIRCAST_HOST:-aircast.local}
+    ports:
+      - "443:443"
+      - "80:80"          # only redirects to HTTPS
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api: { condition: service_healthy }
+
+volumes:
+  db_data:
+  data:
+  caddy_data:
+  caddy_config:

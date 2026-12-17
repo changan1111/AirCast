@@ -1,0 +1,63 @@
+# AirCast web tier: HTTPS, static UI, reverse proxy to the API. The API container is NOT published to the host.
+{
+	# Internal CA for LAN host names. Editors must trust Caddy's root CA once (see docs/DEPLOYMENT.md),
+	# or replace `tls internal` with your own certificate: tls /certs/aircast.crt /certs/aircast.key
+	admin off
+}
+
+{$AIRCAST_HOST:aircast.local} {
+	tls internal
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "same-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		-Server
+	}
+
+	request_body {
+		max_size 1MB
+	}
+
+	# Uploads: larger bodies only on the two upload routes; everything else stays at 1 MB.
+	@asset_upload path /api/admin/branding/assets
+	handle @asset_upload {
+		request_body {
+			max_size 210MB
+		}
+		reverse_proxy api:8000 {
+			flush_interval -1
+			transport http {
+				response_header_timeout 300s
+				read_timeout 300s
+				write_timeout 300s
+			}
+		}
+	}
+
+	@thumb_upload path_regexp thumbup ^/api/exports/[0-9]+/thumbnail/upload$
+	handle @thumb_upload {
+		request_body {
+			max_size 6MB
+		}
+		reverse_proxy api:8000
+	}
+
+	handle /api/* {
+		reverse_proxy api:8000 {
+			flush_interval -1
+			transport http {
+				response_header_timeout 120s
+			}
+		}
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

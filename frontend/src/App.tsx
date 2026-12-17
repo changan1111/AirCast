@@ -1,0 +1,128 @@
+import { useEffect, useState } from "react";
+import { Link, NavLink, Navigate, Route, Routes } from "react-router-dom";
+import { api, LicenseInfo } from "./api";
+import { useAuth } from "./auth";
+import Admin from "./pages/Admin";
+import Editor from "./pages/Editor";
+import ExportDetail from "./pages/ExportDetail";
+import Exports from "./pages/Exports";
+import Library from "./pages/Library";
+import Live from "./pages/Live";
+import Review from "./pages/Review";
+import Icon from "./components/Icons";
+
+const initials = (n: string) => (n || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
+
+function Login() {
+  const { login } = useAuth();
+  const [u, setU] = useState(""), [p, setP] = useState(""), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
+  const submit = async () => {
+    setBusy(true); setErr("");
+    try { await login(u, p); } catch (e: any) { setErr(e.message || "login failed"); } finally { setBusy(false); }
+  };
+  return (
+    <div className="login">
+      <aside className="login-hero">
+        <img src="/clipcast-logo.png" alt="ClipCast" className="hero-logo" />
+        <h1>From the broadcast recording to every <span>social platform</span>.</h1>
+        <ul className="hero-points">
+          <li><span className="ico"><Icon name="scissors" /></span><div><b>Clip</b>Mark In and Out on the original recording, frame-accurate.</div></li>
+          <li><span className="ico"><Icon name="reframe" /></span><div><b>Reframe</b>16:9, 9:16, 1:1 and news layouts with a movable crop.</div></li>
+          <li><span className="ico"><Icon name="send" /></span><div><b>Publish</b>Review, approve and send to YouTube, Facebook, Instagram and X.</div></li>
+        </ul>
+      </aside>
+      <div className="login-side">
+        <div className="card">
+          <img src="/clipcast-logo.png" alt="ClipCast" className="login-logo" />
+          <h2>Sign in</h2>
+          <p className="muted" style={{ margin: "4px 0 12px" }}>Welcome back. Use your ClipCast account.</p>
+          <label>Username<input value={u} autoFocus autoComplete="username" onChange={(e) => setU(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submit()} /></label>
+          <label>Password<input type="password" value={p} autoComplete="current-password" onChange={(e) => setP(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submit()} /></label>
+          {err && <div className="error">{err}</div>}
+          <button className="primary" disabled={busy || !u || !p} onClick={submit}>{busy ? "Signing in…" : "Sign in"}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ChangePassword({ onDone }: { onDone: () => void }) {
+  const [cur, setCur] = useState(""), [n1, setN1] = useState(""), [n2, setN2] = useState(""), [err, setErr] = useState("");
+  const go = async () => {
+    if (n1 !== n2) { setErr("new passwords do not match"); return; }
+    try { await api("POST", "/api/auth/change-password", { current_password: cur, new_password: n1 }); onDone(); }
+    catch (e: any) { setErr(e.message); }
+  };
+  return (
+    <div className="login" style={{ gridTemplateColumns: "1fr" }}><div className="login-side"><div className="card">
+      <img src="/clipcast-logo.png" alt="ClipCast" className="login-logo" style={{ display: "block" }} />
+      <h2>Set a new password</h2>
+      <p className="muted">Your administrator requires a new password before you continue (12+ characters, upper and lower case, a digit).</p>
+      <label>Current password<input type="password" value={cur} onChange={(e) => setCur(e.target.value)} /></label>
+      <label>New password<input type="password" value={n1} onChange={(e) => setN1(e.target.value)} /></label>
+      <label>Repeat new password<input type="password" value={n2} onChange={(e) => setN2(e.target.value)} /></label>
+      {err && <div className="error">{err}</div>}
+      <button className="primary" onClick={go}>Change password</button>
+    </div></div></div>
+  );
+}
+
+function LicenseBanner({ isAdmin }: { isAdmin: boolean }) {
+  const [lic, setLic] = useState<LicenseInfo | null>(null);
+  useEffect(() => {
+    const load = () => api<LicenseInfo>("GET", "/api/license").then(setLic).catch(() => undefined);
+    load(); const iv = setInterval(load, 600000); window.addEventListener("aircast-licence-changed", load);
+    return () => { clearInterval(iv); window.removeEventListener("aircast-licence-changed", load); };
+  }, []);
+  if (!lic || !lic.enforced || lic.state === "valid") return null;
+  const bad = lic.blocking || lic.state === "expired" || lic.state === "invalid" || lic.state === "unlicensed";
+  return (
+    <div className={bad ? "error" : "warnbox"} style={{ margin: "0", borderRadius: 0 }}>
+      <b>{bad ? "Licence: " : "Licence notice: "}</b>{lic.message} {lic.clock_warning}
+      {isAdmin && <> <Link to="/admin?tab=licence">Open Admin &gt; Licence</Link></>}
+    </div>
+  );
+}
+
+export default function App() {
+  const { user, loading, logout } = useAuth();
+  const [forceDone, setForceDone] = useState(false);
+  if (loading) return <div className="center muted">Loading…</div>;
+  if (!user) return <Login />;
+  if (user.must_change_password && !forceDone) return <ChangePassword onDone={() => setForceDone(true)} />;
+  return (
+    <div className="app">
+      <header>
+        <Link to="/" className="brand" aria-label="ClipCast home"><img src="/clipcast-logo.png" alt="ClipCast" className="brand-logo" /></Link>
+        <nav aria-label="Main">
+          <NavLink to="/" end><Icon name="library" />Recordings</NavLink>
+          {(user.role === "admin" || user.role === "editor") && <NavLink to="/live"><Icon name="live" />Live</NavLink>}
+          <NavLink to="/exports"><Icon name="exports" />Exports</NavLink>
+          {(user.role === "admin" || user.role === "approver") && <NavLink to="/review"><Icon name="review" />Review</NavLink>}
+          {user.role === "admin" && <NavLink to="/admin"><Icon name="admin" />Admin</NavLink>}
+        </nav>
+        <span className="spacer" />
+        <div className="userchip">
+          <span className="avatar" aria-hidden="true">{initials(user.display_name || user.username)}</span>
+          <span className="uname">{user.display_name}<span className="urole">{user.role}</span></span>
+          <button onClick={logout}>Sign out</button>
+        </div>
+      </header>
+      <LicenseBanner isAdmin={user.role === "admin"} />
+      <main>
+        <Routes>
+          <Route path="/" element={<Library />} />
+          <Route path="/rec/:id" element={<Editor />} />
+          <Route path="/live" element={<Live />} />
+          <Route path="/pending" element={<Navigate to="/live" replace />} />
+          <Route path="/exports" element={<Exports />} />
+          <Route path="/exports/:id" element={<ExportDetail />} />
+          {(user.role === "admin" || user.role === "approver") && <Route path="/review" element={<Review />} />}
+          {user.role === "admin" && <Route path="/admin" element={<Admin />} />}
+          <Route path="*" element={<Navigate to="/" />} />
+        </Routes>
+      </main>
+      <footer className="app-footer">ClipCast <span className="mono">v{__APP_VERSION__}</span> · Video Publishing</footer>
+    </div>
+  );
+}

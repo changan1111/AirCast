@@ -1,0 +1,426 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { api, ApiError, BrandingTemplate, Piece, ExportRow, Recording, StackConfig, Timeline } from "../api";
+import LayoutPicker, { Preset } from "../components/LayoutPicker";
+import StackedPanel, { bFrames, ClipB, ClipBPlayer, DEFAULT_STACK, useClipB } from "../components/StackedPanel";
+import { fmtDuration, framesToTc, fpsValue, tcToAbsolute } from "../timecode";
+
+const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
+
+const PIECES_KEY = "aircast.pieces";   // the piece list survives moving between recordings (kept in this browser tab only)
+const loadPieces = (): Piece[] => { try { return JSON.parse(sessionStorage.getItem(PIECES_KEY) || "[]"); } catch { return []; } };
+
+export default function Editor() {
+  const { id } = useParams();
+  const nav = useNavigate();
+  const [rec, setRec] = useState<Recording | null>(null);
+  const [tl, setTl] = useState<Timeline | null>(null);
+  const [err, setErr] = useState("");
+  const [cur, setCur] = useState(0);
+  const [inF, setIn] = useState<number | null>(null);
+  const [outF, setOut] = useState<number | null>(null); // last INCLUDED frame
+  const [playing, setPlaying] = useState(false);
+  const [chunkIdx, setChunkIdx] = useState(0);
+  const [preset, setPreset] = useState<Preset>("landscape");
+  const [twoClips, setTwoClips] = useState(true);                  // side layout: one clip + text pane, or two clips + text pane
+  const [stack, setStack] = useState<StackConfig>(DEFAULT_STACK);
+  const [clipB, setClipB] = useState<ClipB | null>(null);
+  const bref = useRef<HTMLVideoElement>(null);
+  const bctl = useClipB(clipB, bref);
+  const [name, setName] = useState("");
+  const [cropPos, setCropPos] = useState(0.5);
+  const [guides, setGuides] = useState(true);
+  const [templates, setTemplates] = useState<BrandingTemplate[]>([]);
+  const [tplId, setTplId] = useState<number | "">("");
+  const [ltText, setLtText] = useState("");
+  const [title, setTitle] = useState("");
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [pieces, setPieces] = useState<Piece[]>(loadPieces);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [tcIn, setTcIn] = useState(""), [tcOut, setTcOut] = useState(""), [tcGo, setTcGo] = useState("");
+
+  const vref = useRef<HTMLVideoElement>(null);
+  const pending = useRef<{ local: number; play: boolean } | null>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  const tlRef = useRef<Timeline | null>(null);
+  tlRef.current = tl;
+  const curRef = useRef(0);
+  curRef.current = cur;
+  const chunkIdxRef = useRef(0);
+  chunkIdxRef.current = chunkIdx;
+
+  const fps = useMemo(() => (tl ? { num: tl.fps_num, den: tl.fps_den } : { num: 25, den: 1 }), [tl]);
+  const fv = fpsValue(fps);
+  const drop = !!tl?.tc_drop;
+  const tc = useCallback((n: number) => framesToTc(n, fps, drop), [fps, drop]);
+
+  useEffect(() => {
+    api<{ items: BrandingTemplate[] }>("GET", "/api/branding/templates").then((d) => {
+      setTemplates(d.items);
+      const def = d.items.find((t) => t.is_default);
+      if (def) setTplId(def.id);       // pre-selected only when an admin marked it default; "No branding" is always selectable
+    }).catch(() => {});
+  }, []);
+
+  // ---- load recording + timeline; poll while proxies are being prepared
+  useEffect(() => {
+    let alive = true, first = true;
+    const load = async () => {
+      try {
+        const [r, t] = await Promise.all([api<Recording>("GET", `/api/recordings/${id}`), api<Timeline>("GET", `/api/recordings/${id}/timeline`)]);
+        if (!alive) return;
+        setRec(r); setTl(t); setErr("");
+        if (first) {
+          first = false;
+          const anchor = t.chunks.find((c) => c.recording_id === Number(id)) || t.chunks[0];
+          setCur(anchor.start);
+          setChunkIdx(t.chunks.indexOf(anchor));
+          pending.current = { local: 0, play: false };
+          // Opening a recording starts its preview right away (the one being opened first), so nobody has to click "Prepare".
+          const todo = t.chunks.filter((c) => c.proxy_status === "none" || c.proxy_status === "failed")
+            .sort((a, b) => Number(b === anchor) - Number(a === anchor));
+          for (const c of todo) { try { await api("POST", `/api/recordings/${c.recording_id}/proxy`); } catch { /* viewers may not start previews */ } }
+          if (todo.length) { try { setTl(await api<Timeline>("GET", `/api/recordings/${id}/timeline`)); } catch { /* next poll will do it */ } }
+        }
+      } catch (e: any) { if (alive) setErr(e.message); }
+    };
+    load();
+    const iv = setInterval(() => { if (!tlRef.current || tlRef.current.chunks.some((c) => c.proxy_status !== "ready")) load(); }, 4000);
+    return () => { alive = false; clearInterval(iv); };
+  }, [id]);
+
+  const chunk = tl?.chunks[chunkIdx];
+
+  // ---- "preview is ready" alert: tab title while it is being built; a chime, a banner and (if allowed) a desktop notification when it is done
+  const wasPreparing = useRef(false);
+  const [readyNote, setReadyNote] = useState(false), [notifyOn, setNotifyOn] = useState(false);
+  const canNotify = typeof window !== "undefined" && "Notification" in window && window.isSecureContext && Notification.permission !== "denied";
+  const askNotify = async () => { try { setNotifyOn((await Notification.requestPermission()) === "granted"); } catch { /* not supported */ } };
+  useEffect(() => {
+    if (!chunk) return;
+    if (chunk.proxy_status !== "ready") { wasPreparing.current = true; document.title = "⏳ Preparing preview · ClipCast"; return; }
+    document.title = "ClipCast · Video Publishing";
+    if (!wasPreparing.current) return;
+    wasPreparing.current = false;
+    setReadyNote(true);
+    const t = window.setTimeout(() => setReadyNote(false), 10000);
+    try {   // two soft notes
+      const ac = new AudioContext(), g = ac.createGain(); g.gain.value = 0.08; g.connect(ac.destination);
+      [660, 880].forEach((f, i) => { const o = ac.createOscillator(); o.frequency.value = f; o.connect(g); o.start(ac.currentTime + i * 0.16); o.stop(ac.currentTime + i * 0.16 + 0.14); });
+      window.setTimeout(() => ac.close(), 800);
+    } catch { /* sound blocked by the browser: the banner still shows */ }
+    if (notifyOn && document.hidden && canNotify && Notification.permission === "granted") {
+      try { new Notification("Preview is ready", { body: chunk.filename, icon: "/clipcast-mark.png" }); } catch { /* ignore */ }
+    }
+    return () => window.clearTimeout(t);
+  }, [chunk?.recording_id, chunk?.proxy_status]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { document.title = "ClipCast · Video Publishing"; }, []);
+
+  const [hint, setHint] = useState(""), [moments, setMoments] = useState<{ rid: number; second: number; above_typical_db: number }[]>([]);
+  const autoCrop = async () => {
+    if (!chunk) return;
+    setHint("Looking for faces…");
+    try {
+      const r = await api<{ crop_pos: number | null }>("GET", `/api/assist/${chunk.recording_id}/reframe?preset=${preset}&start_s=${vref.current?.currentTime || 0}`);
+      if (r.crop_pos === null) setHint("No face found. Position the crop by hand.");
+      else { setCropPos(r.crop_pos); setHint("Crop set. It stays fixed for the whole clip, so check it."); }
+    } catch (e: any) { setHint(e.message); }
+  };
+  const suggest = async () => {
+    if (!chunk) return;
+    const rid = chunk.recording_id;
+    setHint("Listening…");
+    try {
+      const r = await api<{ items: { second: number; above_typical_db: number }[] }>("GET", `/api/assist/${rid}/moments`);
+      setMoments(r.items.map((m) => ({ ...m, rid })));
+      setHint(r.items.length ? "" : "No loud moments stand out.");
+    } catch (e: any) { setHint(e.message); }
+  };
+  const seekAbs = useCallback((abs: number, keepPlaying = false) => {
+    const t = tlRef.current; if (!t) return;
+    abs = clamp(Math.round(abs), t.start, t.end - 1);
+    const idx = t.chunks.findIndex((c) => abs >= c.start && abs < c.end);
+    if (idx < 0) return;
+    const local = abs - t.chunks[idx].start;
+    setCur(abs);
+    if (idx !== chunkIdxRef.current) { pending.current = { local, play: keepPlaying }; setChunkIdx(idx); }
+    else { const v = vref.current; if (v) { if (!keepPlaying) v.pause(); v.currentTime = (local + 0.5) / (t.fps_num / t.fps_den); } }
+  }, []);
+
+  const onLoadedMeta = () => {
+    const p = pending.current; const v = vref.current; const t = tlRef.current;
+    if (p && v && t) { v.currentTime = (p.local + 0.5) / (t.fps_num / t.fps_den); pending.current = null; if (p.play) v.play().catch(() => {}); }
+  };
+  const onEnded = () => {
+    const t = tlRef.current; if (!t) return;
+    const next = t.chunks[chunkIdxRef.current + 1];
+    if (next) seekAbs(next.start, true); else setPlaying(false);
+  };
+
+  // exact frame readout while playing/seeking
+  useEffect(() => {
+    const v = vref.current; if (!v || !chunk) return;
+    let stop = false; let handle = 0;
+    const apply = (mediaTime: number) => {
+      const local = Math.floor(mediaTime * fv + 1e-3);
+      const abs = chunk.start + clamp(local, 0, chunk.n_frames - 1);
+      if (abs !== curRef.current && !pending.current) setCur(abs);
+    };
+    const anyV = v as any;
+    if (typeof anyV.requestVideoFrameCallback === "function") {
+      const cb = (_n: number, meta: { mediaTime: number }) => { if (stop) return; apply(meta.mediaTime); handle = anyV.requestVideoFrameCallback(cb); };
+      handle = anyV.requestVideoFrameCallback(cb);
+      return () => { stop = true; anyV.cancelVideoFrameCallback?.(handle); };
+    }
+    const tu = () => apply(v.currentTime);
+    v.addEventListener("timeupdate", tu); v.addEventListener("seeked", tu);
+    return () => { v.removeEventListener("timeupdate", tu); v.removeEventListener("seeked", tu); };
+  }, [chunk, fv]);
+
+  const sideLayout = preset === "side" || preset === "sideleft";
+  const stackish = preset === "stacked" || sideLayout;          // layouts built in the stacked panel
+  const useB = preset === "stacked" || (sideLayout && twoClips);   // does this layout use a second clip?
+  const cropMode = preset === "vertical" || preset === "square";     // movable-crop formats (stacked has its own layout panel)
+  const ratio = preset === "square" ? 1 : 9 / 16;
+  const cropFrac = tl ? Math.min(1, ratio / (tl.display_aspect || 16 / 9)) : ratio * 9 / 16;
+  const drawCrop = useCallback(() => {
+    const v = vref.current, cv = canvasRef.current;
+    if (!v || !cv || !v.videoWidth) return;
+    const ctx = cv.getContext("2d"); if (!ctx) return;
+    const sw = Math.min(v.videoWidth, v.videoHeight * (preset === "square" ? 1 : 9 / 16)), sx = cropPos * (v.videoWidth - sw);
+    ctx.drawImage(v, sx, 0, sw, v.videoHeight, 0, 0, cv.width, cv.height);
+  }, [cropPos, preset]);
+  useEffect(() => { if (cropMode) drawCrop(); }, [cropPos, cur, cropMode, drawCrop]);
+
+  const dragCrop = (e: React.PointerEvent) => {
+    const box = (e.currentTarget as HTMLElement).parentElement!.getBoundingClientRect();
+    const left = (e.clientX - box.left) / box.width - cropFrac / 2;
+    setCropPos(clamp(left / (1 - cropFrac), 0, 1));
+  };
+
+  const togglePlay = () => { const v = vref.current; if (!v) return; if (v.paused) v.play().catch(() => {}); else v.pause(); };
+
+  // ---- keyboard
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (t && (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA")) return;
+      const step = e.shiftKey ? Math.round(fv) : 1;
+      switch (e.key) {
+        case " ": e.preventDefault(); togglePlay(); break;
+        case "ArrowLeft": e.preventDefault(); seekAbs(curRef.current - step); break;
+        case "ArrowRight": e.preventDefault(); seekAbs(curRef.current + step); break;
+        case "i": case "I": setIn(curRef.current); break;
+        case "o": case "O": setOut(curRef.current); break;
+        case "q": case "Q": setIn((v) => { if (v !== null) seekAbs(v); return v; }); break;
+        case "w": case "W": setOut((v) => { if (v !== null) seekAbs(v); return v; }); break;
+        default: return;
+      }
+    };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, [fv, seekAbs]);
+
+  useEffect(() => { setTcIn(inF !== null ? tc(inF) : ""); }, [inF, tc]);
+  useEffect(() => { setTcOut(outF !== null ? tc(outF) : ""); }, [outF, tc]);
+  useEffect(() => { try { sessionStorage.setItem(PIECES_KEY, JSON.stringify(pieces)); } catch { /* storage unavailable: the list lasts for this page only */ } }, [pieces]);
+
+  // ---- timeline bar scrubbing
+  const scrub = (e: React.PointerEvent) => {
+    const t = tlRef.current; const bar = barRef.current; if (!t || !bar) return;
+    const r = bar.getBoundingClientRect();
+    seekAbs(t.start + ((e.clientX - r.left) / r.width) * (t.end - t.start));
+  };
+
+  const parseTc = (s: string): number | null => (tl ? tcToAbsolute(s, fps, drop, tl.start, tl.end) : null);
+  const commitTc = (kind: "in" | "out" | "go", s: string) => {
+    const a = parseTc(s);
+    if (a === null) { setMsg({ ok: false, text: `“${s}” is not a valid timecode inside this timeline (${tl ? tc(tl.start) + " – " + tc(tl.end - 1) : ""})` }); return; }
+    setMsg(null);
+    if (kind === "in") { setIn(a); seekAbs(a); } else if (kind === "out") { setOut(a); seekAbs(a); } else seekAbs(a);
+  };
+
+  // ---- export
+  const marksOk = inF !== null && outF !== null && outF >= inF;
+  const nFrames = marksOk ? outF! - inF! + 1 : 0;
+  const involved = tl ? tl.chunks.filter((c) => marksOk && c.end > inF! && c.start <= outF!) : [];
+  const notReady = involved.filter((c) => c.proxy_status !== "ready" || !c.frames_exact);
+
+  const requestProxies = async () => {
+    for (const c of tl?.chunks || []) if (c.proxy_status !== "ready") { try { await api("POST", `/api/recordings/${c.recording_id}/proxy`); } catch { /* ignore */ } }
+    setMsg({ ok: true, text: "Preview files are being prepared. This page updates automatically." });
+  };
+
+  const addPiece = () => {
+    if (!marksOk || inF === null || outF === null || !rec) return;
+    const p: Piece = { recording_id: Number(id), filename: rec.filename, in_frame: inF, out_frame: outF + 1, n_frames: nFrames, in_tc: tc(inF), out_tc: tc(outF), fps: `${fps.num}/${fps.den}` };
+    setPieces((l) => [...l, p]); setIn(null); setOut(null);
+    setMsg({ ok: true, text: `Piece ${pieces.length + 1} added. Mark the next range (here or in another recording), then export.` });
+  };
+  const movePiece = (i: number, d: number) => setPieces((l) => { const j = i + d; if (j < 0 || j >= l.length) return l; const c = [...l]; [c[i], c[j]] = [c[j], c[i]]; return c; });
+  const removePiece = (i: number) => setPieces((l) => l.filter((_, k) => k !== i));
+  // what will be exported: the saved pieces, plus the current marks when they are set
+  const currentPiece: Piece | null = marksOk && inF !== null && outF !== null && rec
+    ? { recording_id: Number(id), filename: rec.filename, in_frame: inF, out_frame: outF + 1, n_frames: nFrames, in_tc: tc(inF), out_tc: tc(outF), fps: `${fps.num}/${fps.den}` } : null;
+  const all = currentPiece ? [...pieces, currentPiece] : pieces;
+  const allFrames = all.reduce((a, p) => a + p.n_frames, 0);
+  const rates = new Set(all.map((p) => p.fps));
+  const stackedOk = !useB || (!!clipB && clipB.proxyReady && bFrames(clipB) > 0);
+  const canExport = all.length > 0 && rates.size <= 1 && (all.length > 1 || notReady.length === 0) && stackedOk;
+  const getA = useCallback(() => vref.current, []);
+
+  const doExport = async () => {
+    if (!all.length) return;
+    setBusy(true); setMsg(null);
+    try {
+      const range = all.length === 1 ? { anchor_recording_id: all[0].recording_id, in_frame: all[0].in_frame, out_frame: all[0].out_frame }
+        : { pieces: all.map((p) => ({ recording_id: p.recording_id, in_frame: p.in_frame, out_frame: p.out_frame })) };
+      const stacked = stackish && (!useB || (clipB && clipB.inF !== null && clipB.outF !== null))
+        ? { ...stack, layout: sideLayout ? "side" : "vertical", pane: preset === "sideleft" ? "left" : "right", audio: useB ? stack.audio : "a", text_lines: stack.text_lines.filter((l) => l.text.trim()), text: stack.text_lines.map((l) => l.text.trim()).filter(Boolean).join(" "),
+            clip_b: useB && clipB ? { recording_id: clipB.rid, in_frame: clipB.inF!, out_frame: clipB.outF! + 1 } : undefined } : undefined;
+      const r = await api<ExportRow>("POST", "/api/exports", { ...range, preset: preset === "stacked" ? "vertical" : sideLayout ? "landscape" : preset, crop_pos: cropMode ? cropPos : 0.5, name: name || null, title: title || null,
+        branding_template_id: tplId === "" ? null : tplId, lower_third_text: tplId !== "" && ltText ? ltText : null, stack: stacked });
+      setPieces([]); setIn(null); setOut(null);
+      setMsg({ ok: true, text: r.deduplicated ? `This exact clip was already requested (export #${r.id}).` : `Export #${r.id} queued.` });
+      setTimeout(() => nav(`/exports/${r.id}`), 900);
+    } catch (e) {
+      const ae = e as ApiError;
+      setMsg({ ok: false, text: ae.code === "missing_chunk" ? `Cannot export: ${ae.message}. A recording needed for this clip is missing, so ClipCast will not create an incomplete clip.` : ae.message });
+    } finally { setBusy(false); }
+  };
+
+  if (err) return <div><Link to="/">‹ Recordings</Link><div className="error">{err}</div></div>;
+  if (!tl || !rec || !chunk) return <div className="muted">Loading…</div>;
+  const total = tl.end - tl.start;
+  const pct = (a: number) => `${((a - tl.start) / total) * 100}%`;
+  const proxyReady = chunk.proxy_status === "ready";
+
+  const videoA = (
+        <div className="videobox" style={{ aspectRatio: String(tl.display_aspect || 16 / 9) }}>
+          {proxyReady
+            ? <video ref={vref} key={`${chunk.recording_id}-${chunk.generation}`} src={`/api/recordings/${chunk.recording_id}/proxy?g=${chunk.generation}`} preload="auto"
+                onLoadedMetadata={onLoadedMeta} onSeeked={drawCrop} onLoadedData={drawCrop} onEnded={onEnded} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onClick={togglePlay} />
+            : <div className="novideo preparing">
+                <div>{chunk.proxy_queued ? "Waiting for a free slot to prepare the preview" : "Preparing the preview"} for {chunk.filename}…</div>
+                {typeof chunk.proxy_progress === "number" && <div className="bar"><div style={{ width: `${Math.round(chunk.proxy_progress * 100)}%` }} /></div>}
+                {canNotify && (notifyOn
+                  ? <div className="small">✔ You will get a sound and a notification when it is ready.</div>
+                  : <button onClick={askNotify}>Notify me when ready</button>)}
+                <div className="small">{typeof chunk.proxy_progress === "number" ? `${Math.round(chunk.proxy_progress * 100)}% — ` : ""}This only happens the first time a recording is opened; the preview then stays ready.</div>
+              </div>}
+          {cropMode && proxyReady && (
+            <div className="cropbox" style={{ left: `${cropPos * (1 - cropFrac) * 100}%`, width: `${cropFrac * 100}%` }}
+              onPointerDown={(e) => { (e.target as HTMLElement).setPointerCapture?.(e.pointerId); dragCrop(e); }}
+              onPointerMove={(e) => e.buttons === 1 && dragCrop(e)} title="Drag to position the 9:16 crop">{guides && preset === "vertical" && <div className="safezone" />}</div>
+          )}
+          <div className="overlay mono">{tc(cur)}</div>
+        </div>
+  );
+  const controlsA = (
+    <>
+      <div className="transport">
+        <button onClick={() => seekAbs(cur - Math.round(fv))} title="Back 1 second (Shift+←)">⏪ 1s</button>
+        <button onClick={() => seekAbs(cur - 1)} title="Back 1 frame (←)">◀ 1f</button>
+        <button className="primary" onClick={togglePlay} title="Play / pause (Space)">{playing ? "❚❚ Pause" : "▶ Play"}</button>
+        <button onClick={() => seekAbs(cur + 1)} title="Forward 1 frame (→)">1f ▶</button>
+        <button onClick={() => seekAbs(cur + Math.round(fv))} title="Forward 1 second (Shift+→)">1s ⏩</button>
+        <span className="spacer" />
+        <span className="mono big">{tc(cur)}</span>
+        <span className="muted"> frame {cur - tl.start} of {total}</span>
+      </div>
+
+      <div className="timeline" ref={barRef} onPointerDown={(e) => { (e.target as HTMLElement).setPointerCapture?.(e.pointerId); scrub(e); }} onPointerMove={(e) => e.buttons === 1 && scrub(e)}>
+        {tl.chunks.slice(1).map((c) => <div key={c.recording_id} className="tick" style={{ left: pct(c.start) }} title="chunk boundary" />)}
+        {marksOk && <div className="range" style={{ left: pct(inF!), width: `${((outF! + 1 - inF!) / total) * 100}%` }} />}
+        {inF !== null && <div className="mark in" style={{ left: pct(inF) }} />}
+        {outF !== null && <div className="mark out" style={{ left: pct(outF + 1) }} />}
+        <div className="playhead" style={{ left: pct(cur) }} />
+      </div>
+
+      <div className="marks">
+        <div><button onClick={() => setIn(cur)}>Set In (I)</button> <input className="tc mono" value={tcIn} placeholder="HH:MM:SS:FF" onChange={(e) => setTcIn(e.target.value)} onKeyDown={(e) => e.key === "Enter" && commitTc("in", tcIn)} onBlur={() => tcIn && tcIn !== (inF !== null ? tc(inF) : "") && commitTc("in", tcIn)} /> <button disabled={inF === null} onClick={() => inF !== null && seekAbs(inF)} title="Go to In (Q)">Go</button></div>
+        <div><button onClick={() => setOut(cur)}>Set Out (O)</button> <input className="tc mono" value={tcOut} placeholder="HH:MM:SS:FF" onChange={(e) => setTcOut(e.target.value)} onKeyDown={(e) => e.key === "Enter" && commitTc("out", tcOut)} onBlur={() => tcOut && tcOut !== (outF !== null ? tc(outF) : "") && commitTc("out", tcOut)} /> <button disabled={outF === null} onClick={() => outF !== null && seekAbs(outF)} title="Go to Out (W)">Go</button></div>
+        <div>Go to timecode <input className="tc mono" value={tcGo} placeholder="HH:MM:SS:FF" onChange={(e) => setTcGo(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { commitTc("go", tcGo); setTcGo(""); } }} /></div>
+        <div><button onClick={() => { setIn(null); setOut(null); }}>Clear marks</button></div>
+      </div>
+      <p className="muted small">Keys: Space play/pause · ←/→ one frame · Shift+←/→ one second · I / O set In / Out · Q / W go to In / Out. Chunk boundaries are shown as ticks; playback continues across them.</p>
+    </>
+  );
+
+  return (
+    <div className="editor">
+      <div className="crumbs"><Link to="/">‹ Recordings</Link> / <b>{rec.filename}</b>{tl.chunks.length > 1 && <span className="muted"> · continuous with {tl.chunks.length - 1} neighbouring chunk(s)</span>}</div>
+      {tl.warnings.map((w, i) => <div key={i} className="warnbox">⚠ {w.side === "before" ? "Previous" : "Next"} recording is not continuous with this one: {w.message}. Clips cannot cross that point.</div>)}
+      {!tl.has_timecode && <div className="warnbox">This recording has no timecode; times shown are relative to the start of the file and chunk continuity cannot be verified.</div>}
+      {readyNote && <div className="okbox">✔ Preview is ready. You can now mark In and Out.</div>}
+      {notReady.length > 0 && <div className="warnbox">Preview files for {notReady.map((c) => c.filename).join(", ")} are not ready yet (frame counts are verified while they are built). <button onClick={requestProxies}>Prepare now</button></div>}
+
+      <LayoutPicker preset={preset} twoClips={twoClips} onPick={(p, two) => { setPreset(p); if (two !== undefined) setTwoClips(two); }} />
+      <div className="stage">
+        {stackish
+          ? <div className="leftcol">
+              <div className="clabel">{useB ? "Top clip (A)" : "Clip (A)"}</div>
+              {videoA}
+              {controlsA}
+              {useB && <ClipBPlayer b={clipB} setB={setClipB} bref={bref} ctl={bctl} />}
+            </div>
+          : videoA}
+        <div className="side">
+          <h3>Export</h3>
+          <div className="btnrow"><button onClick={suggest}>Suggest moments (loud sound)</button><span className="muted small">{hint}</span></div>
+          <div className="btnrow" style={{ flexWrap: "wrap" }}>{moments.filter((m) => m.rid === chunk?.recording_id).map((m) => (
+            <button key={m.second} onClick={() => { const v = vref.current; if (v) v.currentTime = Math.max(0, m.second - 3); }}>{Math.floor(m.second / 60)}:{String(m.second % 60).padStart(2, "0")} in file</button>))}</div>
+          {cropMode && (<>
+            <label><input type="checkbox" checked={guides} onChange={(ev) => setGuides(ev.target.checked)} /> Safe-zone guide (on screen only)</label>
+            {chunk && <button onClick={autoCrop}>Auto position on faces</button>}
+            <div className="cropctl">
+              <canvas ref={canvasRef} width={preset === "square" ? 220 : 162} height={preset === "square" ? 220 : 288} className="cropprev" />
+              <div>
+                <div className="muted small">Crop position (what viewers will see). Drag the frame on the video or use the slider.</div>
+                <input type="range" min={0} max={100} value={Math.round(cropPos * 100)} onChange={(e) => setCropPos(+e.target.value / 100)} />
+                <div className="btnrow"><button onClick={() => setCropPos(0)}>Left</button><button onClick={() => setCropPos(0.5)}>Centre</button><button onClick={() => setCropPos(1)}>Right</button><span className="muted small">{Math.round(cropPos * 100)}%</span></div>
+              </div>
+            </div>
+          </>)}
+          {stackish && <StackedPanel layout={sideLayout ? "side" : "vertical"} paneLeft={preset === "sideleft"} twoClips={twoClips} setTwoClips={setTwoClips} cfg={stack} setCfg={setStack} b={clipB} bref={bref} ctl={bctl} getA={getA}
+            a={{ inF: all.length ? all[0].in_frame : null, outF: all.length ? all[all.length - 1].out_frame - 1 : null, cur, frames: allFrames, fps: fv }} seekA={seekAbs} />}
+          <label>Title (optional now, required to submit)<input value={title} maxLength={100} onChange={(e) => setTitle(e.target.value)} placeholder="Post title" /></label>
+          <label>Branding
+            <select value={tplId} onChange={(e) => setTplId(e.target.value ? Number(e.target.value) : "")}>
+              <option value="">No branding</option>
+              {templates.map((t) => <option key={t.id} value={t.id}>{t.name}{t.is_default ? " (default)" : ""}</option>)}
+            </select>
+          </label>
+          {tplId !== "" && templates.find((t) => t.id === tplId)?.lower_third && (
+            <label>Lower-third text (optional)<input value={ltText} maxLength={160} onChange={(e) => setLtText(e.target.value)} placeholder="e.g. முதலமைச்சர் | Chief Minister" /></label>
+          )}
+          <label>Name (optional)<input value={name} maxLength={200} onChange={(e) => setName(e.target.value)} placeholder="e.g. Minister statement" /></label>
+          <div className="summary">
+            <div>In: <span className="mono">{inF !== null ? tc(inF) : "—"}</span></div>
+            <div>Out (last frame): <span className="mono">{outF !== null ? tc(outF) : "—"}</span></div>
+            <div>Length: <b>{marksOk ? fmtDuration(nFrames, fps) : "—"}</b></div>
+            {marksOk && involved.length > 1 && <div className="muted small">Spans {involved.length} recordings; they will be joined automatically.</div>}
+          </div>
+          {inF !== null && outF !== null && outF < inF && <div className="error">Out is before In.</div>}
+          <button disabled={!marksOk} onClick={addPiece} title="Keep this range and mark another one to join after it">＋ Add as piece</button>
+          {all.length > 0 && <div className="pieces">
+            <b>Clip = {all.length} piece{all.length > 1 ? "s" : ""}, {fmtDuration(allFrames, fps)}</b>
+            {pieces.map((p, i) => <div key={i} className="piece">
+              <span><span className="muted small">{i + 1}.</span> {p.filename}<div className="mono small">{p.in_tc} → {p.out_tc} · {p.n_frames} frames</div></span>
+              <span className="actions"><button onClick={() => movePiece(i, -1)} disabled={i === 0}>↑</button><button onClick={() => movePiece(i, 1)} disabled={i === pieces.length - 1}>↓</button><button onClick={() => removePiece(i)}>✕</button></span>
+            </div>)}
+            {currentPiece && <div className="piece muted small">{all.length}. current marks (added automatically)</div>}
+            {rates.size > 1 && <div className="error">The pieces have different frame rates. They cannot be joined.</div>}
+            {pieces.length > 0 && <button onClick={() => setPieces([])}>Clear all pieces</button>}
+          </div>}
+          {msg && <div className={msg.ok ? "okbox" : "error"}>{msg.text}</div>}
+          <button className="primary" disabled={!canExport || busy} onClick={doExport}>Export clip{all.length > 1 ? ` (${all.length} pieces)` : ""}</button>
+          <p className="muted small">The clip is cut from the original recording (not from this preview). You will review the result before anything is published.</p>
+        </div>
+      </div>
+
+      {!stackish && controlsA}
+    </div>
+  );
+}

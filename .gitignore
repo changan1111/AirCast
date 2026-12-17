@@ -1,0 +1,12 @@
+.env*
+!.env.example
+node_modules/
+frontend/dist/
+**/.venv/
+**/venv/
+logs/
+__pycache__/
+*.py[cod]
+__pycache__/
+*.pyc
+acceptance/evidence.json
