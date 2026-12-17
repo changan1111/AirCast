@@ -6,8 +6,8 @@ ROOT="$(pwd)"
 say() { printf '\n== %s\n' "$*"; }
 command -v brew >/dev/null || { echo "Homebrew is not installed. Install it from https://brew.sh, then run this again."; exit 1; }
 
-say "1/6 Installing programs (PostgreSQL, FFmpeg, Node). Python is chosen in step 4."
-for p in ffmpeg node; do brew list "$p" >/dev/null 2>&1 || brew install "$p"; done
+say "1/6 Installing programs (PostgreSQL, FFmpeg, Node, FriBiDi for Tamil text). Python is chosen in step 4."
+for p in ffmpeg node fribidi; do brew list "$p" >/dev/null 2>&1 || brew install "$p"; done
 PGF=""
 for v in 18 17 16; do if brew list "postgresql@$v" >/dev/null 2>&1; then PGF="postgresql@$v"; break; fi; done      # newest already installed
 if [ -z "$PGF" ]; then
