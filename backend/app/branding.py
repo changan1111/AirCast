@@ -16,7 +16,10 @@ import tempfile
 from fractions import Fraction
 from pathlib import Path
 
+import logging as _logging
+
 from PIL import Image, ImageDraw, ImageFont, UnidentifiedImageError
+from PIL import features as _pil_features
 
 from .config import get_settings
 from .media import clipper
@@ -173,10 +176,19 @@ def _runs(text):
     return runs
 
 
+_shaping_warned = False
+
+
 def _font(path, size):
+    global _shaping_warned
     try:
         return ImageFont.truetype(path, size, layout_engine=ImageFont.Layout.RAQM)
     except Exception:
+        if not _shaping_warned and not _pil_features.check("raqm"):
+            _shaping_warned = True
+            _logging.getLogger("aircast.branding").warning(
+                "Raqm text shaping is NOT available (FriBiDi missing): Tamil text will be drawn with broken vowel signs. "
+                "On Windows the bundled backend/app/vendor/win64/fribidi-0.dll should be picked up automatically; see its README.txt.")
         return ImageFont.truetype(path, size)
 
 

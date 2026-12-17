@@ -55,3 +55,9 @@ midnight/series folder note (see the comments in the settings file), updating = 
 
 ## Lower-third fonts
 The settings file points `AIRCAST_FONT_LATIN` and `AIRCAST_FONT_TAMIL` at the usual system fonts. If a branded clip or the template preview fails with a font error, change those two lines to any bold Latin font and any Tamil font installed on this computer.
+
+## Tamil text (FriBiDi)
+Tamil vowel signs need Pillow's Raqm text engine, which on Windows needs `fribidi-0.dll`. It is bundled in `backend\app\vendor\win64\` and loaded automatically
+when the API or worker starts. To check, in `backend`: `.venv\Scripts\python.exe -c "from PIL import features; print(features.check('raqm'))"` should print `True`
+(run it from the `backend` folder with `import app` first if you want to test the automatic loading: `.venv\Scripts\python.exe -c "import app; from PIL import features; print(features.check('raqm'))"`).
+If it prints `False`, copy `fribidi-0.dll` next to the `python.exe` inside `backend\.venv\Scripts` and restart the worker. Exports made before the fix keep the broken text: export them again.
