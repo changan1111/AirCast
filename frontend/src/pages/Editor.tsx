@@ -4,40 +4,59 @@ import { api, ApiError, BrandingTemplate, Piece, ExportRow, Recording, StackConf
 import LayoutPicker, { Preset } from "../components/LayoutPicker";
 import StackedPanel, { bFrames, ClipB, ClipBPlayer, DEFAULT_STACK, useClipB } from "../components/StackedPanel";
 import { fmtDuration, framesToTc, fpsValue, tcToAbsolute } from "../timecode";
+import { clearDraft, draftKey } from "../drafts";
 
 const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
 
 const PIECES_KEY = "aircast.pieces";   // the piece list survives moving between recordings (kept in this browser tab only)
 const loadPieces = (): Piece[] => { try { return JSON.parse(sessionStorage.getItem(PIECES_KEY) || "[]"); } catch { return []; } };
 
+// The working state of one recording (marks, layout, text, bottom clip ...) is kept in this browser tab, so going to another screen
+// (Exports, Admin ...) and coming back finds everything as it was. Closing the tab forgets it, like the piece list.
+interface Draft {
+  inF: number | null; outF: number | null; preset: Preset; twoClips: boolean; stack: StackConfig; clipB: ClipB | null; name: string; cropPos: number;
+  tplId: number | ""; ltText: string; title: string; cur: number | null; filename?: string; savedAt?: number;
+}
+const loadDraft = (id: string | undefined): Partial<Draft> => {
+  try { const j = JSON.parse(sessionStorage.getItem(draftKey(id)) || "null"); return j && typeof j === "object" ? j : {}; } catch { return {}; }
+};
+
 export default function Editor() {
   const { id } = useParams();
+  const [d0] = useState<Partial<Draft>>(() => loadDraft(id));          // read once, when the screen opens
   const nav = useNavigate();
   const [rec, setRec] = useState<Recording | null>(null);
   const [tl, setTl] = useState<Timeline | null>(null);
   const [err, setErr] = useState("");
   const [cur, setCur] = useState(0);
-  const [inF, setIn] = useState<number | null>(null);
-  const [outF, setOut] = useState<number | null>(null); // last INCLUDED frame
+  const [inF, setIn] = useState<number | null>(d0.inF ?? null);
+  const [outF, setOut] = useState<number | null>(d0.outF ?? null); // last INCLUDED frame
   const [playing, setPlaying] = useState(false);
   const [chunkIdx, setChunkIdx] = useState(0);
-  const [preset, setPreset] = useState<Preset>("landscape");
-  const [twoClips, setTwoClips] = useState(true);                  // side layout: one clip + text pane, or two clips + text pane
-  const [stack, setStack] = useState<StackConfig>(DEFAULT_STACK);
-  const [clipB, setClipB] = useState<ClipB | null>(null);
+  const [preset, setPreset] = useState<Preset>(d0.preset ?? "landscape");
+  const [twoClips, setTwoClips] = useState(d0.twoClips ?? true);                  // side layout: one clip + text pane, or two clips + text pane
+  const [stack, setStack] = useState<StackConfig>({ ...DEFAULT_STACK, ...(d0.stack || {}) });
+  const [clipB, setClipB] = useState<ClipB | null>(d0.clipB ? { ...d0.clipB, proxyReady: false } : null);   // preview readiness is re-checked below
   const bref = useRef<HTMLVideoElement>(null);
   const bctl = useClipB(clipB, bref);
-  const [name, setName] = useState("");
-  const [cropPos, setCropPos] = useState(0.5);
+  const [name, setName] = useState(d0.name ?? "");
+  const [cropPos, setCropPos] = useState(d0.cropPos ?? 0.5);
   const [guides, setGuides] = useState(true);
   const [templates, setTemplates] = useState<BrandingTemplate[]>([]);
-  const [tplId, setTplId] = useState<number | "">("");
-  const [ltText, setLtText] = useState("");
-  const [title, setTitle] = useState("");
+  const [tplId, setTplId] = useState<number | "">(d0.tplId ?? "");
+  const [ltText, setLtText] = useState(d0.ltText ?? "");
+  const [title, setTitle] = useState(d0.title ?? "");
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [busy, setBusy] = useState(false);
   const [pieces, setPieces] = useState<Piece[]>(loadPieces);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [restored, setRestored] = useState(() => d0.inF != null || d0.outF != null || !!(d0.clipB && (d0.clipB.inF != null || d0.clipB.outF != null)));     // work from an earlier visit was brought back
+  const startFresh = () => {
+    clearDraft(id);
+    setIn(null); setOut(null); setPreset("landscape"); setTwoClips(true); setStack(DEFAULT_STACK); setClipB(null); setName(""); setTitle(""); setLtText(""); setCropPos(0.5);
+    const def = templates.find((t) => t.is_default); setTplId(def ? def.id : "");
+    setRestored(false); setMsg(null);
+  };
   const [tcIn, setTcIn] = useState(""), [tcOut, setTcOut] = useState(""), [tcGo, setTcGo] = useState("");
 
   const vref = useRef<HTMLVideoElement>(null);
@@ -59,7 +78,8 @@ export default function Editor() {
     api<{ items: BrandingTemplate[] }>("GET", "/api/branding/templates").then((d) => {
       setTemplates(d.items);
       const def = d.items.find((t) => t.is_default);
-      if (def) setTplId(def.id);       // pre-selected only when an admin marked it default; "No branding" is always selectable
+      if (def && d0.tplId === undefined) setTplId(def.id);       // pre-selected only when an admin marked it default (and nothing was saved here); "No branding" is always selectable
+      if (typeof d0.tplId === "number" && !d.items.some((t) => t.id === d0.tplId)) setTplId("");     // the saved template no longer exists
     }).catch(() => {});
   }, []);
 
@@ -73,10 +93,15 @@ export default function Editor() {
         setRec(r); setTl(t); setErr("");
         if (first) {
           first = false;
-          const anchor = t.chunks.find((c) => c.recording_id === Number(id)) || t.chunks[0];
-          setCur(anchor.start);
+          const wantCur = d0.cur;
+          const at = typeof wantCur === "number" ? t.chunks.find((c) => wantCur >= c.start && wantCur < c.end) : undefined;      // where the playhead was
+          const anchor = at || t.chunks.find((c) => c.recording_id === Number(id)) || t.chunks[0];
+          const startAt = at ? (wantCur as number) : anchor.start;
+          setCur(startAt); curRef.current = startAt; playheadKnown.current = true;
           setChunkIdx(t.chunks.indexOf(anchor));
-          pending.current = { local: 0, play: false };
+          pending.current = { local: startAt - anchor.start, play: false };
+          if (d0.inF != null && (d0.inF < t.start || d0.inF >= t.end)) setIn(null);
+          if (d0.outF != null && (d0.outF < t.start || d0.outF >= t.end)) setOut(null);
           // Opening a recording starts its preview right away (the one being opened first), so nobody has to click "Prepare".
           const todo = t.chunks.filter((c) => c.proxy_status === "none" || c.proxy_status === "failed")
             .sort((a, b) => Number(b === anchor) - Number(a === anchor));
@@ -224,6 +249,24 @@ export default function Editor() {
 
   useEffect(() => { setTcIn(inF !== null ? tc(inF) : ""); }, [inF, tc]);
   useEffect(() => { setTcOut(outF !== null ? tc(outF) : ""); }, [outF, tc]);
+  const draftNow = { inF, outF, preset, twoClips, stack, clipB, name, cropPos, tplId, ltText, title };
+  const draftRef = useRef(draftNow); draftRef.current = draftNow;
+  const recNameRef = useRef(""); recNameRef.current = rec?.filename || "";
+  const playheadKnown = useRef(false);          // false until the timeline has loaded: until then keep the saved playhead instead of 0
+  const saveDraft = useCallback(() => {
+    try { sessionStorage.setItem(draftKey(id), JSON.stringify({ ...draftRef.current, cur: playheadKnown.current ? curRef.current : (d0.cur ?? null), filename: recNameRef.current || d0.filename, savedAt: Date.now() })); } catch { /* storage unavailable: nothing is kept */ }
+  }, [id, d0.cur]);
+  useEffect(() => { saveDraft(); }, [inF, outF, preset, twoClips, stack, clipB, name, cropPos, tplId, ltText, title, rec?.filename, saveDraft]);
+  useEffect(() => { window.addEventListener("pagehide", saveDraft); return () => { window.removeEventListener("pagehide", saveDraft); saveDraft(); }; }, [saveDraft]);   // playhead position: when leaving
+  useEffect(() => {          // a restored bottom clip: look again at its preview file right away (it may have been rebuilt since)
+    const b = d0.clipB; if (!b) return;
+    let alive = true;
+    api<Timeline>("GET", `/api/recordings/${b.rid}/timeline`).then((t) => {
+      const ch = t.chunks.find((c) => c.recording_id === b.rid);
+      if (alive && ch) setClipB((p) => (p && p.rid === b.rid ? { ...p, gen: ch.generation, chunkStart: ch.start, nFrames: ch.n_frames, proxyReady: ch.proxy_status === "ready" && ch.frames_exact } : p));
+    }).catch(() => { /* the bottom clip's own check keeps trying */ });
+    return () => { alive = false; };
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { try { sessionStorage.setItem(PIECES_KEY, JSON.stringify(pieces)); } catch { /* storage unavailable: the list lasts for this page only */ } }, [pieces]);
 
   // ---- timeline bar scrubbing
@@ -350,6 +393,9 @@ export default function Editor() {
 
   return (
     <div className="editor">
+      {restored && (
+        <div className="okbox">✎ Your marks and settings from your earlier visit to this recording were restored.{" "}
+          <button onClick={startFresh}>Start fresh</button>{" "}<button onClick={() => setRestored(false)}>Keep</button></div>)}
       <div className="crumbs"><Link to="/">‹ Recordings</Link> / <b>{rec.filename}</b>{tl.chunks.length > 1 && <span className="muted"> · continuous with {tl.chunks.length - 1} neighbouring chunk(s)</span>}</div>
       {tl.warnings.map((w, i) => <div key={i} className="warnbox">⚠ {w.side === "before" ? "Previous" : "Next"} recording is not continuous with this one: {w.message}. Clips cannot cross that point.</div>)}
       {!tl.has_timecode && <div className="warnbox">This recording has no timecode; times shown are relative to the start of the file and chunk continuity cannot be verified.</div>}

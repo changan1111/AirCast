@@ -110,7 +110,7 @@ export function ClipBPlayer({ b, setB, bref, ctl }: PlayerProps) {
       </>)}
       {b && (b.proxyReady ? (<>
         <div className="videobox" style={{ aspectRatio: String(b.aspect || 16 / 9) }}>
-          <video ref={bref} key={`${b.rid}-${b.gen}`} src={`/api/recordings/${b.rid}/proxy?g=${b.gen}`} preload="auto" muted playsInline
+          <video ref={bref} key={`${b.rid}-${b.gen}`} src={`/api/recordings/${b.rid}/proxy?g=${b.gen}`} preload="auto" playsInline
             onLoadedMetadata={() => ctl.seek(b.chunkStart)} onClick={() => { const v = bref.current; if (v) (v.paused ? v.play() : v.pause()); }} />
           <div className="overlay mono">{tcB(ctl.cur)}</div>
         </div>
@@ -254,6 +254,24 @@ export default function StackedPanel({ layout, paneLeft, twoClips, setTwoClips, 
   const fpsB = ctl.fps;
   const patch = (p: Partial<StackConfig>) => setCfg({ ...cfg, ...p });
 
+  // Preview sound follows the Sound choice (same rule as the export): A, B, or both mixed (B at its level, nothing louder than full volume).
+  // Browsers cannot go above 100%, so for a level above 100% the top clip is turned down instead.
+  const applySound = () => {
+    const { cfg: c, hasB: hb } = live.current;
+    if (!hb) return;
+    const A = getA(), B = bref.current;
+    const gain = Math.max(0, c.mix_b_gain), top = c.audio === "mix" ? Math.max(1, gain) : 1;
+    const set = (v: HTMLVideoElement | null, muted: boolean, vol: number) => {
+      if (!v) return;
+      if (v.muted !== muted) v.muted = muted;
+      if (Math.abs(v.volume - vol) > 0.001) v.volume = Math.min(1, Math.max(0, vol));
+    };
+    set(A, c.audio === "b", c.audio === "mix" ? 1 / top : 1);
+    set(B, c.audio === "a", c.audio === "mix" ? gain / top : 1);
+  };
+  useEffect(() => { applySound(); }, [cfg.audio, cfg.mix_b_gain, hasB, b?.rid, b?.gen, b?.proxyReady]);    // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { const A = getA(); if (A) { A.muted = false; A.volume = 1; } }, []);      // leaving the stacked layouts: the normal player is untouched again
+
   // ---- preview: draw both videos into the three rows; stop each clip at its Out point (the picture then holds, like the export)
   useEffect(() => {
     let raf = 0;
@@ -267,6 +285,7 @@ export default function StackedPanel({ layout, paneLeft, twoClips, setTwoClips, 
         overflow.current.bottom = gg.b ? drawBand(ctx, bref.current, gg.b, c.bottom_fit, c.bottom_x, c.bottom_y, c.bottom_inset, sd) : { ox: 0, oy: 0 };
       }
       if (pv) {
+        applySound();                                    // the top player is rebuilt when the preview crosses into the next recording
         const av = getA(), bv = hb ? bref.current : null;
         if (av && !av.paused && aa.outF !== null && aa.cur >= aa.outF) { av.pause(); seekA(aa.outF); }
         if (bv && bb && !bv.paused && bb.outF !== null && bb.chunkStart + Math.floor(bv.currentTime * fpsB + 1e-3) >= bb.outF) { bv.pause(); ctl.seek(bb.outF); }
@@ -280,6 +299,7 @@ export default function StackedPanel({ layout, paneLeft, twoClips, setTwoClips, 
 
   const playBoth = () => {
     if (a.inF === null || (hasB && (!b || b.inF === null))) return;
+    applySound();
     seekA(a.inF, true);
     getA()?.play().catch(() => {});
     if (hasB && b && b.inF !== null) { ctl.seek(b.inF, true); bref.current?.play().catch(() => {}); }

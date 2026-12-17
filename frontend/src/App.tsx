@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Link, NavLink, Navigate, Route, Routes } from "react-router-dom";
+import { Link, NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { listDrafts } from "./drafts";
 import { api, LicenseInfo } from "./api";
 import { useAuth } from "./auth";
 import Admin from "./pages/Admin";
@@ -87,6 +88,8 @@ function LicenseBanner({ isAdmin }: { isAdmin: boolean }) {
 export default function App() {
   const { user, loading, logout } = useAuth();
   const [forceDone, setForceDone] = useState(false);
+  const loc = useLocation();
+  const resume = listDrafts().find((d) => loc.pathname !== `/rec/${d.id}`);          // unfinished work in another recording (re-read on every page change)
   if (loading) return <div className="center muted">Loading…</div>;
   if (!user) return <Login />;
   if (user.must_change_password && !forceDone) return <ChangePassword onDone={() => setForceDone(true)} />;
@@ -101,6 +104,7 @@ export default function App() {
           {(user.role === "admin" || user.role === "approver") && <NavLink to="/review"><Icon name="review" />Review</NavLink>}
           {user.role === "admin" && <NavLink to="/admin"><Icon name="admin" />Admin</NavLink>}
         </nav>
+        {resume && <Link to={`/rec/${resume.id}`} className="resume" title="Your marks and settings are kept. Click to go back to this recording.">✎ Continue editing · {resume.filename}</Link>}
         <span className="spacer" />
         <div className="userchip">
           <span className="avatar" aria-hidden="true">{initials(user.display_name || user.username)}</span>

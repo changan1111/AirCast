@@ -88,9 +88,15 @@ def tc_at(start_tc, fps, seconds):
 
 # ------------------------------------------------------------------ frame table: exact frame position of every segment
 def count_frames(ffprobe, path):
-    r = subprocess.run([ffprobe, "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", str(path)],
+    """Number of video packets (= frames) in one capture segment. JSON output, first stream only: with the plain csv output some containers and
+    ffprobe versions list the same stream twice ('100\\n\\n100'), which crashed the live preview job with 'invalid literal for int()'."""
+    r = subprocess.run([ffprobe, "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries", "stream=nb_read_packets", "-of", "json", str(path)],
                        capture_output=True, text=True, timeout=120)
-    return int((r.stdout.strip().split(",")[0] or 0))
+    try:
+        sts = json.loads(r.stdout or "{}").get("streams") or []
+        return int(sts[0]["nb_read_packets"])
+    except (ValueError, IndexError, KeyError, TypeError):
+        raise RuntimeError("cannot count the frames of %s (ffprobe said: %s)" % (path, (r.stdout or r.stderr or "nothing").strip()[:200]))
 
 
 def read_frames(outdir):

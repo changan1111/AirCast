@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { listDrafts } from "../drafts";
 import { useNavigate } from "react-router-dom";
 import { api, fmtBytes, fmtDate, fmtDur, Recording } from "../api";
 import PageHead from "../components/PageHead";
@@ -16,6 +17,7 @@ export default function Library() {
   const [view, setView] = useState<"list" | "thumb">(() => (localStorage.getItem("aircast.libraryView") as "list" | "thumb") || "list");
   const [data, setData] = useState<{ total: number; items: Recording[] }>({ total: 0, items: [] });
   const [err, setErr] = useState("");
+  const inProgress = new Set(listDrafts().map((d) => d.id));         // recordings with marks set in the editor, kept in this tab
   const per = view === "thumb" ? 24 : 25;
 
   useEffect(() => { try { localStorage.setItem("aircast.libraryView", view); } catch { /* ignore */ } }, [view]);
@@ -78,7 +80,7 @@ export default function Library() {
           <tbody>
             {data.items.map((r) => (
               <tr key={r.id} className={r.state === "COMPLETE" ? "click" : "dim"} onMouseEnter={() => prefetch(r)} onMouseLeave={cancelPrefetch} onClick={() => r.state === "COMPLETE" && nav(`/rec/${r.id}`)} title={r.state_reasons?.join("; ")}>
-                <td>{r.filename}</td>
+                <td>{r.filename}{inProgress.has(String(r.id)) && <span className="badge warn editing" title="Your marks and settings are kept. Click to continue.">✎ in progress</span>}</td>
                 <td className="mono small loc">{r.rel_path}</td>
                 <td className="nw">{fmtDate(r.recorded_at)}</td>
                 <td className="nw">{fmtDur(r.duration_s)}</td>
@@ -101,7 +103,7 @@ export default function Library() {
                 <span className={`badge ${BADGE[r.state]} thumbbadge`}>{LABEL[r.state]}</span>
               </div>
               <div className="thumbmeta">
-                <div className="thumbname" title={r.filename}>{r.filename}</div>
+                <div className="thumbname" title={r.filename}>{r.filename}{inProgress.has(String(r.id)) && <span className="badge warn editing">✎ in progress</span>}</div>
                 <div className="mono small thumbpath" title={r.rel_path}>{r.rel_path}</div>
                 <div className="muted small">{fmtDate(r.recorded_at)} · {fmtDur(r.duration_s)} · {fmtBytes(r.size_bytes)}</div>
               </div>
