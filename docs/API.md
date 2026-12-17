@@ -78,6 +78,14 @@ Conventions: frames are **absolute timecode-space integers** (`in_frame` inclusi
 | GET | `/api/publications` | any signed-in user | List Publications |
 | GET | `/api/publications/{pid}` | any signed-in user | Get Publication |
 | POST | `/api/publications/{pid}/cancel` | any signed-in user | Cancel Publication |
+| POST | `/api/publications/{pid}/reschedule` | admin, approver | Move a scheduled post (`{"scheduled_at": ISO time with zone}`) |
+| POST | `/api/publications/{pid}/publish-now` | admin, approver | Send a scheduled post now |
+| POST | `/api/publications/{pid}/metrics/refresh` | admin, approver | Ask for a new reading of the numbers |
+| GET | `/api/publications/{pid}/metrics` | any signed-in user | Readings over time for one post |
+| GET | `/api/publishing/calendar` | any signed-in user | Posts between `start` and `end` (max 62 days) |
+| GET | `/api/analytics/summary` | any signed-in user (scope depends on role) | Dashboard numbers |
+| GET | `/api/publishing/monitor` | admin, approver | Publishing health and alerts |
+| GET | `/api/publishing/monitor/badge` | admin, approver | Count of problems and warnings |
 | POST | `/api/publications/{pid}/resolve` | any signed-in user | Resolve Publication |
 | POST | `/api/publications/{pid}/retry` | any signed-in user | Retry Publication |
 | GET | `/api/publishing/targets` | any signed-in user | Targets |
@@ -94,18 +102,3 @@ Conventions: frames are **absolute timecode-space integers** (`in_frame` inclusi
 * `GET /api/recordings/{id}/proxy` and `GET /api/exports/{id}/media` support HTTP Range (206) for seeking; `/download` sets `Content-Disposition: attachment` and writes an audit event.
 * `GET /api/recordings` hides non-complete files unless `state=all` (or a specific state) is requested.
 * Login: 401 invalid; 429 after repeated failures within the window.
-
-
-. .\windows\_common.ps1
-Import-AirCastEnv ".\.env.windows"
-cd backend
-.\.venv\Scripts\python.exe -m app.cli migrate
-cd ..\frontend
-npm run build
-cd ..
-
-
-cd ~/AirCast        # use your actual AirCast folder path
-set -a; . ./.env.mac; set +a
-(cd backend && .venv/bin/python -m app.cli migrate)
-(cd frontend && npm run build)

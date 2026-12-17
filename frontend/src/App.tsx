@@ -4,11 +4,14 @@ import { listDrafts } from "./drafts";
 import { api, hasRole, LicenseInfo } from "./api";
 import { useAuth } from "./auth";
 import Admin from "./pages/Admin";
+import Calendar from "./pages/Calendar";
 import Editor from "./pages/Editor";
 import ExportDetail from "./pages/ExportDetail";
 import Exports from "./pages/Exports";
 import Library from "./pages/Library";
 import Live from "./pages/Live";
+import Monitor from "./pages/Monitor";
+import Performance from "./pages/Performance";
 import Review from "./pages/Review";
 import Icon from "./components/Icons";
 
@@ -68,6 +71,17 @@ function ChangePassword({ onDone }: { onDone: () => void }) {
   );
 }
 
+/** Red or amber number next to "Monitor" when publishing needs attention. */
+function MonitorBadge() {
+  const [b, setB] = useState<{ bad: number; warn: number } | null>(null);
+  useEffect(() => {
+    const load = () => api<{ bad: number; warn: number }>("GET", "/api/publishing/monitor/badge").then(setB).catch(() => undefined);
+    load(); const iv = setInterval(load, 60000); return () => clearInterval(iv);
+  }, []);
+  if (!b || (!b.bad && !b.warn)) return null;
+  return <span className={`pill${b.bad ? "" : " warn"}`} title={`${b.bad} problem(s), ${b.warn} warning(s)`}>{b.bad || b.warn}</span>;
+}
+
 function LicenseBanner({ isAdmin }: { isAdmin: boolean }) {
   const [lic, setLic] = useState<LicenseInfo | null>(null);
   useEffect(() => {
@@ -102,6 +116,9 @@ export default function App() {
           {hasRole(user, "admin", "editor") && <NavLink to="/live"><Icon name="live" />Live</NavLink>}
           <NavLink to="/exports"><Icon name="exports" />Exports</NavLink>
           {hasRole(user, "admin", "approver") && <NavLink to="/review"><Icon name="review" />Review</NavLink>}
+          <NavLink to="/calendar"><Icon name="calendar" />Calendar</NavLink>
+          <NavLink to="/performance"><Icon name="chart" />Performance</NavLink>
+          {hasRole(user, "admin", "approver") && <NavLink to="/monitor"><Icon name="pulse" />Monitor<MonitorBadge /></NavLink>}
           {hasRole(user, "admin") && <NavLink to="/admin"><Icon name="admin" />Admin</NavLink>}
         </nav>
         {resume && <Link to={`/rec/${resume.id}`} className="resume" title="Your marks and settings are kept. Click to go back to this recording.">✎ Continue editing · {resume.filename}</Link>}
@@ -122,6 +139,9 @@ export default function App() {
           <Route path="/exports" element={<Exports />} />
           <Route path="/exports/:id" element={<ExportDetail />} />
           {hasRole(user, "admin", "approver") && <Route path="/review" element={<Review />} />}
+          <Route path="/calendar" element={<Calendar />} />
+          <Route path="/performance" element={<Performance />} />
+          {hasRole(user, "admin", "approver") && <Route path="/monitor" element={<Monitor />} />}
           {hasRole(user, "admin") && <Route path="/admin" element={<Admin />} />}
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>

@@ -7,7 +7,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from .. import audit, crypto, db, security
 from .. import license as L
@@ -22,8 +22,11 @@ router = APIRouter(prefix="/api", tags=["publishing"])
 admin_router = APIRouter(prefix="/api/admin/publishing", tags=["publishing-admin"])
 require_publisher = security.require_roles("admin", "approver")
 
-PUB_SELECT = ("SELECT p.*, a.label AS account_label, a.external_name AS account_name, u.display_name AS requested_by_name "
-              "FROM publications p JOIN platform_accounts a ON a.id=p.account_id LEFT JOIN users u ON u.id=p.requested_by ")
+PUB_SELECT = ("SELECT p.*, a.label AS account_label, a.external_name AS account_name, u.display_name AS requested_by_name, "
+              "lm.views AS m_views, lm.likes AS m_likes, lm.comments AS m_comments, lm.shares AS m_shares, lm.saves AS m_saves, lm.reach AS m_reach, "
+              "lm.fetched_at AS m_fetched_at "
+              "FROM publications p JOIN platform_accounts a ON a.id=p.account_id LEFT JOIN users u ON u.id=p.requested_by "
+              "LEFT JOIN publication_latest_metrics lm ON lm.publication_id=p.id ")
 
 
 def _pub_out(r):
@@ -31,7 +34,24 @@ def _pub_out(r):
     sd = dict(r.get("state_data") or {})
     r["progress_steps"] = [k for k in ("video_id", "container_id", "media_id", "session_uri", "uploaded", "finished", "tweet_id", "thumbnail_done") if sd.get(k)]
     r.pop("state_data", None)
+    sa = r.get("scheduled_at")
+    r["scheduled"] = bool(sa and r["state"] == "queued" and sa > datetime.now(timezone.utc))     # waiting for its time (not yet started)
+    mk = ("views", "likes", "comments", "shares", "saves", "reach")
+    r["metrics"] = {k: r.pop("m_" + k, None) for k in mk} | {"fetched_at": r.pop("m_fetched_at", None)}
     return r
+
+
+def check_schedule(when):
+    """A scheduled time must carry a time zone, be a little ahead and not absurdly far ahead. Returns it in UTC."""
+    s = get_settings()
+    if when.tzinfo is None:
+        raise HTTPException(422, "the scheduled time must include its time zone")
+    now = datetime.now(timezone.utc)
+    if when < now + timedelta(seconds=s.schedule_min_lead_s):
+        raise HTTPException(422, {"code": "schedule_too_soon", "message": "choose a time at least %d minute(s) from now" % max(1, s.schedule_min_lead_s // 60)})
+    if when > now + timedelta(days=s.schedule_max_days):
+        raise HTTPException(422, {"code": "schedule_too_far", "message": "scheduled posts can be at most %d days ahead" % s.schedule_max_days})
+    return when.astimezone(timezone.utc)
 
 
 def _global_enabled(c):
@@ -84,6 +104,14 @@ class Target(BaseModel):
 
 class PublishIn(BaseModel):
     targets: list[Target] = Field(min_length=1, max_length=8)
+    scheduled_at: Optional[datetime] = None          # omitted = post now; otherwise a moment WITH a time zone (the browser sends UTC)
+
+    @field_validator("scheduled_at")
+    @classmethod
+    def _tz(cls, v):
+        if v is not None and v.tzinfo is None:
+            raise ValueError("the scheduled time must include its time zone")
+        return v
 
 
 def _plan(c, ex, body):
@@ -154,6 +182,7 @@ def publish_preview(eid: int, body: PublishIn, user=Depends(require_publisher)):
 @router.post("/exports/{eid}/publish", status_code=201)
 def publish(eid: int, body: PublishIn, request: Request, user=Depends(require_publisher), _lic=Depends(L.require_licensed)):
     s = get_settings()
+    when = check_schedule(body.scheduled_at) if body.scheduled_at else None
     with db.conn() as c:
         c.execute("SELECT pg_advisory_xact_lock(%s)", (700000 + eid,))
         ex = _ready_approved(c, eid)
@@ -164,9 +193,9 @@ def publish(eid: int, body: PublishIn, request: Request, user=Depends(require_pu
         for p in plans:
             acc = p["account"]
             row = c.execute(
-                "INSERT INTO publications(export_id, account_id, platform, mode, metadata, requested_by, warnings) VALUES (%s,%s,%s,%s,%s,%s,%s) "
+                "INSERT INTO publications(export_id, account_id, platform, mode, metadata, requested_by, warnings, scheduled_at, scheduled_by) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) "
                 "ON CONFLICT (export_id, account_id) WHERE state IN ('queued','running','waiting','published','needs_attention') DO NOTHING RETURNING id",
-                (eid, acc["id"], acc["platform"], p["mode"], json.dumps(p["metadata"]), user["id"], json.dumps(p["warnings"]))).fetchone()
+                (eid, acc["id"], acc["platform"], p["mode"], json.dumps(p["metadata"]), user["id"], json.dumps(p["warnings"]), when, user["id"] if when else None)).fetchone()
             if not row:
                 existing = c.execute(PUB_SELECT + "WHERE p.export_id=%s AND p.account_id=%s AND p.state IN ('queued','running','waiting','published','needs_attention')", (eid, acc["id"])).fetchone()
                 audit.log(c, "publication.deduplicated", user=user, target_type="publication", target_id=existing["id"], ip=security.client_ip(request))
@@ -174,10 +203,10 @@ def publish(eid: int, body: PublishIn, request: Request, user=Depends(require_pu
                 out["deduplicated"] = True
                 created.append(out)
                 continue
-            jid, _ = jobs.enqueue(c, "publish", {"publication_id": row["id"]}, priority=20, dedupe_key="publish:%d" % row["id"], created_by=user["id"], max_attempts=s.publish_max_attempts)
+            jid, _ = jobs.enqueue(c, "publish", {"publication_id": row["id"]}, priority=20, dedupe_key="publish:%d" % row["id"], created_by=user["id"], max_attempts=s.publish_max_attempts, run_after=when)
             c.execute("UPDATE publications SET job_id=%s WHERE id=%s", (jid, row["id"]))
             audit.log(c, "publication.requested", user=user, target_type="publication", target_id=row["id"], ip=security.client_ip(request),
-                      detail={"export": eid, "platform": acc["platform"], "account": acc["label"], "mode": p["mode"], "title": p["metadata"].get("title") or p["metadata"].get("text") or p["metadata"].get("caption", "")[:80]})
+                      detail={"export": eid, "platform": acc["platform"], "account": acc["label"], "mode": p["mode"], "scheduled_at": when.isoformat() if when else None, "title": p["metadata"].get("title") or p["metadata"].get("text") or p["metadata"].get("caption", "")[:80]})
             created.append(_pub_out(c.execute(PUB_SELECT + "WHERE p.id=%s", (row["id"],)).fetchone()))
     return {"items": created}
 
@@ -239,7 +268,7 @@ def retry_publication(pid: int, request: Request, user=Depends(require_publisher
             raise HTTPException(409, "reconnect the account first (Admin → Publishing)")
         if not jobs.retry(c, p["job_id"]):
             raise HTTPException(409, "job cannot be retried")
-        c.execute("UPDATE publications SET state='queued', last_error=NULL, error_class=NULL, finished_at=NULL WHERE id=%s", (pid,))
+        c.execute("UPDATE publications SET state='queued', last_error=NULL, error_class=NULL, finished_at=NULL, scheduled_at=NULL WHERE id=%s", (pid,))
         audit.log(c, "publication.retry", user=user, target_type="publication", target_id=pid, ip=security.client_ip(request), detail={"resumes_from": sorted((p["state_data"] or {}).keys())})
     return {"result": "queued"}
 
@@ -255,6 +284,66 @@ def cancel_publication(pid: int, request: Request, user=Depends(require_publishe
             c.execute("UPDATE publications SET state='cancelled', finished_at=now(), last_error='cancelled by user' WHERE id=%s", (pid,))
         audit.log(c, "publication.cancel", user=user, target_type="publication", target_id=pid, ip=security.client_ip(request), detail={"result": res})
     return {"result": res}
+
+
+class RescheduleIn(BaseModel):
+    scheduled_at: datetime
+
+    @field_validator("scheduled_at")
+    @classmethod
+    def _tz(cls, v):
+        if v.tzinfo is None:
+            raise ValueError("the scheduled time must include its time zone")
+        return v
+
+
+def _scheduled_job(c, p):
+    """The job of a post that is still waiting for its time (locked), or an HTTP error."""
+    if p["state"] != "queued" or not p["scheduled_at"]:
+        raise HTTPException(409, "only a scheduled post that has not started yet can be changed (state: %s)" % p["state"])
+    j = c.execute("SELECT state FROM jobs WHERE id=%s FOR UPDATE", (p["job_id"],)).fetchone()
+    if not j or j["state"] != "queued":
+        raise HTTPException(409, "this post is already being posted")
+
+
+@router.post("/publications/{pid}/reschedule")
+def reschedule_publication(pid: int, body: RescheduleIn, request: Request, user=Depends(require_publisher), _lic=Depends(L.require_licensed)):
+    when = check_schedule(body.scheduled_at)
+    with db.conn() as c:
+        p = _pub_lock(c, pid)
+        _scheduled_job(c, p)
+        c.execute("UPDATE jobs SET run_after=%s WHERE id=%s", (when, p["job_id"]))
+        c.execute("UPDATE publications SET scheduled_at=%s, scheduled_by=%s WHERE id=%s", (when, user["id"], pid))
+        audit.log(c, "publication.rescheduled", user=user, target_type="publication", target_id=pid, ip=security.client_ip(request),
+                  detail={"was": p["scheduled_at"].isoformat(), "now": when.isoformat()})
+        return _pub_out(c.execute(PUB_SELECT + "WHERE p.id=%s", (pid,)).fetchone())
+
+
+@router.post("/publications/{pid}/publish-now")
+def publish_scheduled_now(pid: int, request: Request, user=Depends(require_publisher), _lic=Depends(L.require_licensed)):
+    with db.conn() as c:
+        p = _pub_lock(c, pid)
+        _scheduled_job(c, p)
+        c.execute("UPDATE jobs SET run_after=now() WHERE id=%s", (p["job_id"],))
+        c.execute("UPDATE publications SET scheduled_at=NULL WHERE id=%s", (pid,))
+        audit.log(c, "publication.publish_now", user=user, target_type="publication", target_id=pid, ip=security.client_ip(request),
+                  detail={"was_scheduled_for": p["scheduled_at"].isoformat()})
+        return _pub_out(c.execute(PUB_SELECT + "WHERE p.id=%s", (pid,)).fetchone())
+
+
+@router.post("/publications/{pid}/metrics/refresh")
+def refresh_metrics(pid: int, request: Request, user=Depends(require_publisher)):
+    """Ask for a new reading of the numbers; the worker picks it up within a couple of minutes."""
+    s = get_settings()
+    with db.conn() as c:
+        p = _pub_lock(c, pid)
+        if p["state"] != "published" or p["mode"] != "live" or not p["external_id"]:
+            raise HTTPException(409, "numbers exist only for posts that were really published")
+        if p["metrics_checked_at"] and (datetime.now(timezone.utc) - p["metrics_checked_at"]).total_seconds() < s.metrics_min_refresh_s:
+            raise HTTPException(409, "the numbers were read less than %d minutes ago" % max(1, s.metrics_min_refresh_s // 60))
+        c.execute("UPDATE publications SET metrics_next_at=now() WHERE id=%s", (pid,))
+        audit.log(c, "publication.metrics_refresh", user=user, target_type="publication", target_id=pid, ip=security.client_ip(request))
+    return {"result": "queued", "note": "the worker reads it within about %d minutes" % max(1, s.metrics_poll_s // 60 + 1)}
 
 
 class ResolveIn(BaseModel):
@@ -278,8 +367,9 @@ def resolve_publication(pid: int, body: ResolveIn, request: Request, user=Depend
                 raise HTTPException(409, "already published")
             if not body.external_url:
                 raise HTTPException(422, "enter the URL of the post you found on the platform")
-            c.execute("UPDATE publications SET state='published', external_url=%s, external_id=COALESCE(%s, external_id), finished_at=now(), last_error=%s WHERE id=%s",
-                      (body.external_url, body.external_id, "resolved by %s: %s" % (user["username"], body.note or "confirmed on platform"), pid))
+            c.execute("UPDATE publications SET state='published', external_url=%s, external_id=COALESCE(%s, external_id), finished_at=now(), last_error=%s, "
+                      "metrics_next_at=CASE WHEN COALESCE(%s, external_id) IS NOT NULL AND mode='live' THEN now() END WHERE id=%s",
+                      (body.external_url, body.external_id, "resolved by %s: %s" % (user["username"], body.note or "confirmed on platform"), body.external_id, pid))
         elif body.action == "retry_anyway":
             if p["state"] != "needs_attention" or not body.confirm:
                 raise HTTPException(422, "set confirm=true: retrying may create a duplicate post if the first attempt actually succeeded")

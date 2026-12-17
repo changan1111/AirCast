@@ -65,6 +65,13 @@ def _reset_review(c, r, user, reason, request):
                   "reviewed_by=NULL, reviewed_at=NULL, review_note=NULL WHERE id=%s", (r["id"],))
         audit.log(c, "export.review_reset", user=user, target_type="export", target_id=r["id"], ip=security.client_ip(request),
                   detail={"was": r["review_state"], "reason": reason})
+        # posts scheduled for later were approved as they were: cancel them now, not at posting time
+        for p in c.execute("SELECT id, job_id FROM publications WHERE export_id=%s AND state='queued' AND scheduled_at > now() FOR UPDATE", (r["id"],)).fetchall():
+            if jobs.cancel(c, p["job_id"]) == "cancelled":
+                c.execute("UPDATE publications SET state='cancelled', finished_at=now(), error_class='review_reset', last_error=%s WHERE id=%s",
+                          ("scheduled post cancelled: the clip was changed after approval (%s) and must be approved again" % reason, p["id"]))
+                audit.log(c, "publication.schedule_voided", user=user, target_type="publication", target_id=p["id"], ip=security.client_ip(request),
+                          detail={"export": r["id"], "reason": reason})
 
 
 # ------------------------------------------------------------------------------------------ create / list / read

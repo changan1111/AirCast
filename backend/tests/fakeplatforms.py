@@ -51,6 +51,13 @@ class Fake:
         self.x_dup_error = False
         self.x_reject_text = None
         self.x_rotating_used = set()
+        # numbers read back (performance dashboard)
+        self.yt_stats = {}              # video id -> statistics dict (strings, as YouTube sends them)
+        self.x_metrics = {}             # tweet id -> public_metrics
+        self.ig_stats = {}              # media id -> {views, reach, likes, comments, shares, saved}
+        self.ig_insights_forbidden = False
+        self.fb_stats = {}              # video id -> {views, likes, comments}
+        self.fb_insights_forbidden = False
 
     # ------------------------------------------------------------------
     def transport(self):
@@ -113,6 +120,9 @@ class Fake:
             self.yt_sessions[uri] = {"received": 0, "total": int(req.headers["x-upload-content-length"]), "meta": meta, "done": False, "video": None,
                                      "params": dict(req.url.params)}
             return J(200, {}, {"Location": uri})
+        if path == "/youtube/v3/videos" and req.method == "GET":
+            ids = req.url.params.get("id", "").split(",")
+            return J(200, {"items": [{"id": i, "statistics": self.yt_stats.get(i, {"viewCount": "0"})} for i in ids if any(v["id"] == i for v in self.videos)]})
         if path == "/upload/youtube/v3/thumbnails/set":
             if self.yt_thumb_fail:
                 return J(400, {"error": {"message": "processing"}})
@@ -197,6 +207,16 @@ class Fake:
                     self.fb_lose_finish_response = False
                     raise httpx.ReadTimeout("lost")
                 return J(200, {"success": True})
+        if len(parts) == 1 and method == "GET" and parts[0] in self.fb_videos and q.get("fields", "").startswith("likes.summary"):
+            st = self.fb_stats.get(parts[0], {})
+            return J(200, {"likes": {"summary": {"total_count": st.get("likes", 0)}}, "comments": {"summary": {"total_count": st.get("comments", 0)}}})
+        if len(parts) == 2 and parts[1] == "video_insights" and method == "GET" and parts[0] in self.fb_videos:
+            if self.fb_insights_forbidden:
+                return self.meta_err(400, 10, "(#10) Application does not have permission for this action")
+            st = self.fb_stats.get(parts[0], {})
+            if q.get("metric") == "fb_reels_total_plays" and "views" in st:
+                return J(200, {"data": [{"name": "fb_reels_total_plays", "values": [{"value": st["views"]}]}]})
+            return J(200, {"data": []})
         if len(parts) == 1 and method == "GET" and parts[0] in self.fb_videos:
             v = self.fb_videos[parts[0]]
             if q.get("fields") == "permalink_url":
@@ -233,6 +253,14 @@ class Fake:
             c["polls"] += 1
             code = "PUBLISHED" if c["published"] else ("IN_PROGRESS" if (not c["uploaded"] or c["polls"] < 2) else "FINISHED")
             return J(200, {"id": parts[0], "status_code": code, "status": code, "video_status": {"uploading_phase": {"bytes_transfered": c["received"]}}})
+        if len(parts) == 1 and method == "GET" and parts[0].startswith("ig_m") and q.get("fields") == "like_count,comments_count":
+            st = self.ig_stats.get(parts[0], {})
+            return J(200, {"like_count": st.get("likes", 0), "comments_count": st.get("comments", 0)})
+        if len(parts) == 2 and parts[1] == "insights" and method == "GET" and parts[0].startswith("ig_m"):
+            if self.ig_insights_forbidden:
+                return self.meta_err(400, 10, "(#10) Application does not have permission for this action")
+            st = self.ig_stats.get(parts[0], {})
+            return J(200, {"data": [{"name": n, "values": [{"value": st[n]}]} for n in q.get("metric", "").split(",") if n in st]})
         if len(parts) == 1 and method == "GET" and parts[0].startswith("ig_m"):
             m = next((x for x in self.ig_media if x["id"] == parts[0]), None)
             return J(200, {"permalink": m["permalink"]}) if m else J(404)
@@ -302,6 +330,9 @@ class Fake:
             med = self.x_media[req.url.params["media_id"]]
             med["polls"] += 1
             return J(200, {"data": {"processing_info": {"state": "succeeded" if med["polls"] >= 1 else "in_progress", "check_after_secs": 0}}})
+        if path == "/2/tweets" and req.method == "GET":
+            ids = req.url.params.get("ids", "").split(",")
+            return J(200, {"data": [{"id": i, "public_metrics": self.x_metrics.get(i, {"impression_count": 0})} for i in ids if any(t["id"] == i for t in self.x_tweets)]})
         if path == "/2/tweets":
             body = json.loads(req.content)
             if self.x_reject_text and self.x_reject_text in body["text"]:

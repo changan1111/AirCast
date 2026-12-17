@@ -40,7 +40,8 @@ def provider_cfg(platform):
               "scope": "tweet.read tweet.write users.read media.write offline.access", "extra": {}},
         "meta": {"auth_url": "https://www.facebook.com/%s/dialog/oauth" % v, "token_url": "https://graph.facebook.com/%s/oauth/access_token" % v,
                  "client_id": s.meta_app_id, "client_secret": s.meta_app_secret, "pkce": False, "basic": False,
-                 "scope": "pages_show_list,pages_read_engagement,pages_manage_posts,instagram_basic,instagram_content_publish", "extra": {}},
+                 "scope": "pages_show_list,pages_read_engagement,pages_manage_posts,instagram_basic,instagram_content_publish"
+                          + (",read_insights,instagram_manage_insights" if s.meta_analytics else ""), "extra": {}},
     }[platform]
 
 

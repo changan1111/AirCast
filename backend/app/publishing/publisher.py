@@ -14,8 +14,9 @@ import os
 from datetime import timedelta
 
 from .. import db
+from .. import license as L
 from ..config import get_settings
-from . import oauth, rules
+from . import metrics_calc, oauth, rules
 from .base import Ctx, make_http, now
 from .errors import (Ambiguous, Cancelled, Invalid, PublishError, QuotaExceeded, RateLimited, Rejected, TokenExpired, Transient)
 from .registry import adapter
@@ -85,6 +86,20 @@ def execute(pub_id, is_cancelled, job_progress):
     s = get_settings()
     if pub["state"] in ("published", "cancelled", "dry_run_done"):
         return {"skipped": pub["state"]}
+    # ---- a scheduled post whose time passed long ago (AirCast was off, publishing was switched off) is NOT posted silently:
+    #      stale news at the wrong hour is worse than a clear message. A person can "Publish now" or reschedule.
+    if pub["scheduled_at"] and not pub["attempts"] and pub["state"] in ("queued", "waiting"):
+        late_min = (now() - pub["scheduled_at"]).total_seconds() / 60
+        if late_min > s.schedule_late_grace_min:
+            _upd(pub_id, state="failed", finished_at=now(), error_class="missed_schedule",
+                 last_error="This post was scheduled for %s but could not be posted for %d minutes (AirCast was not running, or publishing was switched off). "
+                            "Use Retry to post it now, or schedule it again." % (pub["scheduled_at"].strftime("%Y-%m-%d %H:%M UTC"), int(late_min)))
+            raise JobFail("missed schedule")
+        with db.conn() as c:                                     # a lapsed licence switches publishing off for scheduled posts too
+            lic = L.current(c)
+        if lic["blocking"]:
+            _upd(pub_id, state="waiting", error_class="license", last_error="the licence has lapsed: publishing is paused (will resume when it is renewed)")
+            raise JobDefer(600, "licence lapsed")
     # ---- switches are checked again at run time: an administrator can stop work that is already queued
     if not enabled or plat["mode"] == "off" or (pub["mode"] == "live" and plat["mode"] != "live"):
         _upd(pub_id, state="waiting", last_error="publishing is switched off by an administrator (will resume when enabled)", error_class="disabled")
@@ -132,8 +147,11 @@ def execute(pub_id, is_cancelled, job_progress):
                     except Exception:
                         raise
                 raise
-        _upd(pub_id, state="published", external_id=res.external_id, external_url=res.external_url, finished_at=now(), last_error=None,
-             error_class=None, warnings=res.warnings, next_run_at=None)
+        done_at = now()
+        first_read = (metrics_calc.first_due(done_at, metrics_calc.parse_checkpoints(cfg.get("metrics_checkpoints_h") or s.metrics_checkpoints_h))
+                      if s.metrics_enabled and cfg.get("metrics_enabled", True) else None)
+        _upd(pub_id, state="published", external_id=res.external_id, external_url=res.external_url, finished_at=done_at, last_error=None,
+             error_class=None, warnings=res.warnings, next_run_at=None, metrics_next_at=first_read)
         oauth.set_status(acc["id"], oauth.expiry_status(oauth.load(acc["id"])), "last publish ok") if acc["credentials_enc"] else None
         return {"external_id": res.external_id, "url": res.external_url}
     except Cancelled:

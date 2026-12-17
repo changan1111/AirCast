@@ -4,7 +4,7 @@ PostgreSQL 16. Applied with `python -m app.cli migrate` (idempotent, recorded in
 
 | Table | Purpose | Key points |
 |---|---|---|
-| `users` | Accounts | `role` admin/editor/approver; `is_active`; `must_change_password`; usernames lower-case |
+| `users` | Accounts | `roles` (list, source of truth) and `role` (the highest of them, kept in sync by a trigger): admin/editor/approver; `is_active`; `must_change_password`; usernames lower-case |
 | `sessions` | Server-side sessions | stores **sha256 of the token**, CSRF token, absolute `expires_at`, idle via `last_seen_at`, `revoked_at` |
 | `login_attempts` | Throttling | per username and per IP failure counts in a window |
 | `audit_log` | Append-only trail | triggers reject UPDATE/DELETE/TRUNCATE; user, action, target, JSON detail, IP |
@@ -40,6 +40,7 @@ Backups: `tools/backup_db.sh` (pg_dump). Recordings live on the NAS; proxies and
 | `publishing_platforms` | per-platform `mode` (off/dry_run/live, default off) and editable limits/defaults; master switch in `system_state['publishing']` |
 | `platform_accounts` | channel/page/user, **encrypted** credentials (`credentials_enc`), expiry, `credential_status` (ok/expiring/reauth_required/revoked), per-account defaults |
 | `oauth_states` | single-use, 15-minute connect states (PKCE verifier; Meta page choices encrypted) |
+| `publication_metrics` | one row per reading of a post's views/likes/comments/shares (1.10); view `publication_latest_metrics` gives the newest per post |
 | `publications` | one row per attempt to publish an export to an account: state machine, exact `metadata` sent, `state_data` receipts (no secrets), external id/URL, error class, warnings. **Unique partial index `publications_live`** = duplicate guard |
 | `jobs.type` | now also `publish` |
 

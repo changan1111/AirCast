@@ -86,6 +86,16 @@ class Settings(BaseSettings):
     publish_max_attempts: int = 6
     publish_waiting_max_hours: int = 48
     upload_chunk_mb: int = 8
+    # --- scheduled publishing ---
+    schedule_min_lead_s: int = 60              # a scheduled time must be at least this far ahead
+    schedule_max_days: int = 90                # ... and at most this many days ahead
+    schedule_late_grace_min: int = 60          # AirCast was down at the scheduled time: still post if no more than this late, else ask a person
+    # --- performance numbers (views, likes ...) read back from the platforms ---
+    metrics_enabled: bool = True
+    metrics_poll_s: int = 120                  # how often the worker looks for posts that are due for a new reading
+    metrics_checkpoints_h: str = "1,6,24,72,168,336,720"   # hours after posting when the numbers are read (the last one is day 30)
+    metrics_min_refresh_s: int = 300           # "Refresh now" is refused when the numbers are newer than this
+    meta_analytics: bool = False               # true: the Facebook/Instagram connect also asks for the analytics permissions (accounts must be reconnected)
 
     # --- Phase 2: branding / thumbnails ---
     font_latin: str = "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf"

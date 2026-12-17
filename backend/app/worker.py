@@ -734,7 +734,9 @@ def _expire_proxies(c, s):
 
 
 def _expire_exports(c, s):
-    rows = c.execute("SELECT id, output_path FROM exports WHERE state='ready' AND finished_at < now() - make_interval(days => %s)",
+    # a clip that still has a post waiting (scheduled, running or paused) is kept: the post needs its file
+    rows = c.execute("SELECT id, output_path FROM exports e WHERE state='ready' AND finished_at < now() - make_interval(days => %s) "
+                     "AND NOT EXISTS (SELECT 1 FROM publications p WHERE p.export_id=e.id AND p.state IN ('queued','running','waiting'))",
                      (s.export_retention_days,)).fetchall()
     for r in rows:
         _rm(r["output_path"] or "")
@@ -764,6 +766,8 @@ def main():
     ths += [threading.Thread(target=_loop, args=(stop,), daemon=True) for _ in range(max(1, s.max_concurrent_ffmpeg))]
     if s.live_preview_enabled:
         ths += [threading.Thread(target=_loop, args=(stop, ["livepreview"]), daemon=True) for _ in range(max(1, s.live_preview_max))]
+    from .publishing import metrics as pub_metrics          # reads views/likes back from the platforms (own thread: slow web calls)
+    ths.append(threading.Thread(target=pub_metrics.loop, args=(stop,), daemon=True))
     for t in ths:
         t.start()
     log.info("worker %s up: %d job thread(s)", WORKER_ID, s.max_concurrent_ffmpeg)

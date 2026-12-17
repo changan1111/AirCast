@@ -101,6 +101,10 @@ export const fmtDur = (s: number | null) => {
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = Math.floor(s % 60);
   return h ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`;
 };
+/** 12 345 -> "12,345"; 15 200 -> "15.2k"; missing -> "–". */
+export const fmtNum = (n: number | null | undefined) => (n == null ? "–" : n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e4 ? (n / 1e3).toFixed(1) + "k" : n.toLocaleString());
+/** A moment as the text a <input type="datetime-local"> wants (the browser's own time zone). */
+export const toLocalInput = (d: Date) => { const p = (x: number) => String(x).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
 export const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "-");
 
 export interface Publication {
@@ -109,6 +113,9 @@ export interface Publication {
   account_label: string; account_name: string | null; external_id: string | null; external_url: string | null; attempts: number;
   error_class: string | null; last_error: string | null; warnings: string[]; metadata: Record<string, any>; progress_steps: string[];
   created_at: string; finished_at: string | null; next_run_at: string | null; requested_by_name: string | null; deduplicated?: boolean;
+  scheduled_at: string | null; scheduled: boolean;                       // scheduled = waiting for its time and not started yet
+  metrics_status: string | null; metrics_detail: string | null; metrics_checked_at: string | null;
+  metrics: { views: number | null; likes: number | null; comments: number | null; shares: number | null; saves: number | null; reach: number | null; fetched_at: string | null };
 }
 export interface TargetAccount { id: number; label: string; external_name: string | null; enabled: boolean; credential_status: string; status_detail: string | null; privacy?: string }
 export interface TargetPlatform { platform: string; mode: "off" | "dry_run" | "live"; configured_mode: string; default_privacy?: string; accounts: TargetAccount[] }

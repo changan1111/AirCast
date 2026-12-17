@@ -4,13 +4,13 @@ import json
 from .config import get_settings
 
 
-def enqueue(c, type_, payload, priority=100, dedupe_key=None, created_by=None, max_attempts=3):
+def enqueue(c, type_, payload, priority=100, dedupe_key=None, created_by=None, max_attempts=3, run_after=None):
     """Returns (job_id, created). If an ACTIVE job with the same dedupe_key exists, returns it (created=False)."""
     row = c.execute(
-        "INSERT INTO jobs(type, payload, priority, dedupe_key, created_by, max_attempts) "
-        "VALUES (%s,%s,%s,%s,%s,%s) "
+        "INSERT INTO jobs(type, payload, priority, dedupe_key, created_by, max_attempts, run_after) "
+        "VALUES (%s,%s,%s,%s,%s,%s, COALESCE(%s, now())) "
         "ON CONFLICT (dedupe_key) WHERE dedupe_key IS NOT NULL AND state IN ('queued','running') DO NOTHING "
-        "RETURNING id", (type_, json.dumps(payload), priority, dedupe_key, created_by, max_attempts)).fetchone()
+        "RETURNING id", (type_, json.dumps(payload), priority, dedupe_key, created_by, max_attempts, run_after)).fetchone()
     if row:
         return row["id"], True
     ex = c.execute("SELECT id FROM jobs WHERE dedupe_key=%s AND state IN ('queued','running')", (dedupe_key,)).fetchone()

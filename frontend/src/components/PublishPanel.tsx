@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, ApiError, hasRole, ExportRow, fmtDate, PLATFORM_NAME, Publication, TargetPlatform } from "../api";
+import { api, ApiError, hasRole, ExportRow, fmtDate, fmtNum, PLATFORM_NAME, Publication, TargetPlatform, toLocalInput } from "../api";
 import { useAuth } from "../auth";
 
 const BADGE: Record<string, string> = { published: "ok", dry_run_done: "muted", queued: "warn", running: "warn", waiting: "warn", failed: "bad", cancelled: "muted", needs_attention: "bad" };
@@ -14,6 +14,10 @@ export default function PublishPanel({ exp }: { exp: ExportRow }) {
   const [privacy, setPrivacy] = useState<Record<number, string>>({});
   const [check, setCheck] = useState<any>(null);
   const [err, setErr] = useState(""), [ok, setOk] = useState("");
+  const [when, setWhen] = useState<"now" | "later">("now");
+  const [at, setAt] = useState(() => { const d = new Date(Date.now() + 3600e3); d.setMinutes(0, 0, 0); return toLocalInput(d); });
+  const atDate = new Date(at);
+  const atOk = !isNaN(atDate.getTime()) && atDate.getTime() > Date.now() + 60e3;       // at least a minute ahead
 
   const load = useCallback(() => {
     api<Publication[] | { items: Publication[] }>("GET", `/api/exports/${exp.id}/publications`).then((d: any) => setPubs(d.items)).catch(() => {});
@@ -21,7 +25,7 @@ export default function PublishPanel({ exp }: { exp: ExportRow }) {
   }, [exp.id]);
   useEffect(() => { load(); const iv = setInterval(load, 3000); return () => clearInterval(iv); }, [load]);
 
-  const body = () => ({ targets: Object.keys(sel).filter((k) => sel[+k]).map((k) => ({ account_id: +k, ...(privacy[+k] ? { privacy: privacy[+k] } : {}) })) });
+  const body = () => ({ targets: Object.keys(sel).filter((k) => sel[+k]).map((k) => ({ account_id: +k, ...(privacy[+k] ? { privacy: privacy[+k] } : {}) })), ...(when === "later" && atOk ? { scheduled_at: atDate.toISOString() } : {}) });
   const preview = async () => {
     setErr(""); setOk("");
     try { setCheck(await api("POST", `/api/exports/${exp.id}/publish/preview`, body())); } catch (e) { setErr((e as ApiError).message); }
@@ -31,13 +35,20 @@ export default function PublishPanel({ exp }: { exp: ExportRow }) {
     const b = body();
     const names = b.targets.map((t) => { const a = targets?.platforms.flatMap((p) => p.accounts.map((x) => ({ ...x, platform: p.platform, mode: p.mode }))).find((x) => x.id === t.account_id)!; return `${PLATFORM_NAME[a.platform]} · ${a.label}${a.mode === "dry_run" ? " (DRY RUN)" : ""}`; });
     const pub = b.targets.some((t) => (t.privacy || targets?.platforms.find((p) => p.platform === "youtube")?.default_privacy) === "public" && targets?.platforms.find((p) => p.accounts.some((a) => a.id === t.account_id))?.platform === "youtube");
-    if (!window.confirm(`Publish “${exp.title}” to:\n\n${names.join("\n")}\n\n${pub ? "⚠ The YouTube video will be PUBLIC immediately.\n\n" : ""}This cannot be undone from ClipCast.`)) return;
-    try { const r = await api<{ items: Publication[] }>("POST", `/api/exports/${exp.id}/publish`, b); setOk(r.items.some((i) => i.deduplicated) ? "Some targets were already published or in progress; nothing was duplicated." : "Queued."); setSel({}); setCheck(null); load(); }
+    if (!window.confirm(`Publish “${exp.title}” to:\n\n${names.join("\n")}\n\n${when === "later" ? `SCHEDULED for ${fmtDate(atDate.toISOString())} (your computer's time).\nIt posts by itself at that time; until then you can change or cancel it.\n\n` : ""}${pub ? (when === "later" ? "⚠ The YouTube video will be PUBLIC when it posts.\n\n" : "⚠ The YouTube video will be PUBLIC immediately.\n\n") : ""}${when === "later" ? "" : "This cannot be undone from ClipCast."}`)) return;
+    try { const r = await api<{ items: Publication[] }>("POST", `/api/exports/${exp.id}/publish`, b); setOk(r.items.some((i) => i.deduplicated) ? "Some targets were already published or in progress; nothing was duplicated." : when === "later" ? `Scheduled for ${fmtDate(atDate.toISOString())}.` : "Queued."); setSel({}); setCheck(null); load(); }
     catch (e) { setErr((e as ApiError).message); }
   };
   const act = async (p: Publication, what: string, payload?: any) => {
     setErr(""); setOk("");
-    try { await api("POST", `/api/publications/${p.id}/${what}`, payload); load(); } catch (e) { setErr((e as ApiError).message); }
+    try { await api("POST", `/api/publications/${p.id}/${what}`, payload); load(); return true; } catch (e) { setErr((e as ApiError).message); return false; }
+  };
+  const reschedule = (p: Publication) => {
+    const s = window.prompt("New date and time (your computer's time), as YYYY-MM-DD HH:MM:", toLocalInput(new Date(p.scheduled_at || Date.now())).replace("T", " "));
+    if (!s) return;
+    const d = new Date(s.trim().replace(" ", "T"));
+    if (isNaN(d.getTime())) { setErr("That date and time was not understood. Use YYYY-MM-DD HH:MM."); return; }
+    act(p, "reschedule", { scheduled_at: d.toISOString() });
   };
   const resolve = (p: Publication) => {
     const a = window.prompt("First check the account on the platform.\n\nType:\n  published  – the post IS there (you will enter its URL)\n  retry      – it is NOT there, try again (may duplicate if you are wrong)\n  discard    – forget this attempt", "");
@@ -73,7 +84,13 @@ export default function PublishPanel({ exp }: { exp: ExportRow }) {
               })}
             </div>
           ))}
-          <p><button onClick={preview} disabled={!Object.values(sel).some(Boolean)}>Check</button> <button className="primary" onClick={go} disabled={!Object.values(sel).some(Boolean)}>Publish</button></p>
+          <div className="btnrow" style={{ marginTop: 10 }}>
+            <label className="checklist" style={{ margin: 0 }}><input type="radio" checked={when === "now"} onChange={() => setWhen("now")} /> Publish now</label>
+            <label className="checklist" style={{ margin: 0 }}><input type="radio" checked={when === "later"} onChange={() => setWhen("later")} /> Schedule for</label>
+            <input type="datetime-local" value={at} disabled={when !== "later"} onChange={(e) => setAt(e.target.value)} style={{ width: "auto" }} />
+          </div>
+          {when === "later" && !atOk && <div className="warnbox small">Choose a time at least a minute from now.</div>}
+          <p><button onClick={preview} disabled={!Object.values(sel).some(Boolean)}>Check</button> <button className="primary" onClick={go} disabled={!Object.values(sel).some(Boolean) || (when === "later" && !atOk)}>{when === "later" ? "Schedule" : "Publish"}</button></p>
           {check && (
             <div className={check.ok ? "okbox" : "error"}>
               {check.problems.map((p: any, i: number) => <div key={i}>✘ {p.message}</div>)}
@@ -88,14 +105,25 @@ export default function PublishPanel({ exp }: { exp: ExportRow }) {
           {pubs.map((p) => (
             <tr key={p.id}>
               <td>{PLATFORM_NAME[p.platform]}<div className="muted small">{p.account_label}{p.mode === "dry_run" ? " · dry run" : ""}</div></td>
-              <td><span className={`badge ${BADGE[p.state]}`}>{LABEL[p.state]}</span>
+              <td><span className={`badge ${p.scheduled ? "info" : BADGE[p.state]}`}>{p.scheduled ? "Scheduled" : LABEL[p.state]}</span>
+                {p.scheduled && p.scheduled_at && <div className="muted small">posts {fmtDate(p.scheduled_at)}</div>}
                 {p.state === "waiting" && p.next_run_at && <div className="muted small">next try {fmtDate(p.next_run_at)}</div>}
                 {p.state === "queued" && p.attempts > 0 && <div className="muted small">attempt {p.attempts}, resuming…</div>}</td>
               <td className="small">{p.external_url ? <a href={p.external_url} target="_blank" rel="noreferrer">{p.external_url}</a> : p.last_error}
                 {p.state === "needs_attention" && <div className="error small">The result is uncertain. Check the platform before doing anything: ClipCast will not retry on its own.</div>}
-                {p.warnings.map((w, i) => <div key={i} className="muted">{w}</div>)}</td>
+                {p.warnings.map((w, i) => <div key={i} className="muted">{w}</div>)}
+                {p.state === "published" && p.mode === "live" && (
+                  <div className="small" style={{ marginTop: 4 }}>
+                    {p.metrics.views != null || p.metrics.likes != null
+                      ? <span title={p.metrics.fetched_at ? `read ${fmtDate(p.metrics.fetched_at)}` : ""}>👁 {fmtNum(p.metrics.views)} · 👍 {fmtNum(p.metrics.likes)} · 💬 {fmtNum(p.metrics.comments)}{p.metrics.shares != null ? ` · ↗ ${fmtNum(p.metrics.shares)}` : ""}</span>
+                      : <span className="muted">numbers not read yet</span>}
+                    {p.metrics_detail && p.metrics_status !== "ok" && <div className="muted">{p.metrics_detail}</div>}
+                  </div>)}</td>
               <td className="actions">
-                {canPublish && ["failed"].includes(p.state) && <button onClick={() => act(p, "retry")}>Retry</button>}
+                {canPublish && p.scheduled && <button onClick={() => act(p, "publish-now")}>Publish now</button>}
+                {canPublish && p.scheduled && <button onClick={() => reschedule(p)}>Reschedule…</button>}
+                {canPublish && p.state === "published" && p.mode === "live" && <button onClick={() => act(p, "metrics/refresh").then((done) => { if (done) setOk("The numbers will be read again within a couple of minutes."); })}>Refresh numbers</button>}
+                {canPublish && ["failed"].includes(p.state) && <button onClick={() => act(p, "retry")}>{p.error_class === "missed_schedule" ? "Post now" : "Retry"}</button>}
                 {canPublish && p.state === "waiting" && <button onClick={() => act(p, "retry")}>Retry now</button>}
                 {canPublish && ["queued", "waiting"].includes(p.state) && <button onClick={() => act(p, "cancel")}>Cancel</button>}
                 {hasRole(user, "admin") && ["needs_attention", "published"].includes(p.state) && <button onClick={() => resolve(p)}>Resolve…</button>}

@@ -18,6 +18,7 @@
 | admin | everything, user management, audit log, job control, system status |
 | editor | browse, request proxies, create/cancel/retry **own** exports, download |
 | approver | read-only in Phase 1 (publishing approval arrives in Phase 3) |
+A person can hold several roles; their rights are the union of the roles (1.10). Scheduling, rescheduling, publishing now and the Monitor page are for admins and approvers; the Performance page shows editors only their own clips.
 Clients never send file paths; they send recording ids. Server resolves paths and checks they stay inside `NAS_ROOT`.
 
 ## Data protection

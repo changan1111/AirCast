@@ -1,4 +1,4 @@
-VERSION = "1.9.1-dev"
+VERSION = "1.10.0-dev"
 
 # --- Windows: let Pillow find FriBiDi (needed for correct Tamil text; see vendor/win64/README.txt). Must run before anything imports PIL. ---
 import os as _os
