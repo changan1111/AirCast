@@ -92,6 +92,17 @@ function MonitorBadge() {
   return <span className={`pill${b.bad ? "" : " warn"}`} title={`${b.bad} problem(s), ${b.warn} warning(s)`}>{b.bad || b.warn}</span>;
 }
 
+/** Number of clips waiting for approval, shown next to "Review". */
+function ReviewBadge() {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    const load = () => api<{ items: unknown[] }>("GET", "/api/review?state=submitted").then((d) => setN(d.items.length)).catch(() => undefined);
+    load(); const iv = setInterval(load, 30000); return () => clearInterval(iv);
+  }, []);
+  if (!n) return null;
+  return <span className="pill" title={`${n} waiting for approval`}>{n}</span>;
+}
+
 function LicenseBanner({ isAdmin }: { isAdmin: boolean }) {
   const [lic, setLic] = useState<LicenseInfo | null>(null);
   useEffect(() => {
@@ -116,54 +127,77 @@ export default function App() {
   const { user, loading, logout } = useAuth();
   const [forceDone, setForceDone] = useState(false);
   const loc = useLocation();
+  const [navOpen, setNavOpen] = useState(false);
+  useEffect(() => { setNavOpen(false); }, [loc.pathname]);
+  useEffect(() => {
+    if (!navOpen) return;
+    const h = (e: KeyboardEvent) => { if (e.key === "Escape") setNavOpen(false); };
+    window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h);
+  }, [navOpen]);
   useEffect(() => { const t = pageTitle(loc.pathname); document.title = t ? `${t} · ClipCast` : "ClipCast · Video Publishing"; }, [loc.pathname]);
   const resume = listDrafts().find((d) => loc.pathname !== `/rec/${d.id}`);          // unfinished work in another recording (re-read on every page change)
   if (loading) return <div style={{ padding: 28 }}><PageSkel /></div>;
   if (!user) return <Login />;
   if (user.must_change_password && !forceDone) return <ChangePassword onDone={() => setForceDone(true)} />;
+  const brand = (
+    <Link to="/" className="sb-brand" aria-label="ClipCast home"><img src="/clipcast-mark.svg" alt="" /><span>ClipCast</span></Link>
+  );
   return (
-    <div className="app">
+    <div className={`app${navOpen ? " nav-open" : ""}`}>
       <a href="#main" className="skip">Skip to main content</a>
-      <header>
-        <Link to="/" className="brand" aria-label="ClipCast home"><img src="/clipcast-logo.png" alt="ClipCast" className="brand-logo" /></Link>
-        <nav aria-label="Main">
+      <div className="mtop">
+        <button className="mtop-btn" aria-label="Open menu" aria-expanded={navOpen} aria-controls="sidebar" onClick={() => setNavOpen(true)}><Icon name="menu" /></button>
+        {brand}
+      </div>
+      {navOpen && <div className="scrim" onClick={() => setNavOpen(false)} aria-hidden="true" />}
+      <aside className="sidebar" id="sidebar" aria-label="Sidebar">
+        {brand}
+        <button className="sb-close" aria-label="Close menu" onClick={() => setNavOpen(false)}><Icon name="close" /></button>
+        <nav className="sb-nav" aria-label="Main">
           <NavLink to="/" end data-tour="nav-library" title="Recordings"><Icon name="library" /><span className="nl">Recordings</span></NavLink>
           {hasRole(user, "admin", "editor") && <NavLink to="/live" data-tour="nav-live" title="Live"><Icon name="live" /><span className="nl">Live</span></NavLink>}
+          <div className="sb-sep" role="separator" />
           <NavLink to="/exports" data-tour="nav-exports" title="Exports"><Icon name="exports" /><span className="nl">Exports</span></NavLink>
-          {hasRole(user, "admin", "approver") && <NavLink to="/review" data-tour="nav-review" title="Review"><Icon name="review" /><span className="nl">Review</span></NavLink>}
+          {hasRole(user, "admin", "approver") && <NavLink to="/review" data-tour="nav-review" title="Review"><Icon name="review" /><span className="nl">Review</span><ReviewBadge /></NavLink>}
           <NavLink to="/calendar" data-tour="nav-calendar" title="Calendar"><Icon name="calendar" /><span className="nl">Calendar</span></NavLink>
+          <div className="sb-sep" role="separator" />
           <NavLink to="/performance" data-tour="nav-performance" title="Performance"><Icon name="chart" /><span className="nl">Performance</span></NavLink>
           {hasRole(user, "admin", "approver") && <NavLink to="/monitor" data-tour="nav-monitor" title="Monitor"><Icon name="pulse" /><span className="nl">Monitor</span><MonitorBadge /></NavLink>}
           {hasRole(user, "admin") && <NavLink to="/admin" data-tour="nav-admin" title="Admin"><Icon name="admin" /><span className="nl">Admin</span></NavLink>}
         </nav>
-        {resume && <Link to={`/rec/${resume.id}`} className="resume" title="Your marks and settings are kept. Click to go back to this recording.">✎ Continue editing · {resume.filename}</Link>}
-        <span className="spacer" />
-        <ThemeToggle />
-        <HelpButton />
-        <div className="userchip">
-          <span className="avatar" aria-hidden="true">{initials(user.display_name || user.username)}</span>
-          <span className="uname">{user.display_name}<span className="urole">{user.roles.join(", ")}</span></span>
-          <button onClick={logout}>Sign out</button>
+        {resume && <Link to={`/rec/${resume.id}`} className="sb-resume" title="Your marks and settings are kept. Click to go back to this recording.">✎ Continue editing<span>{resume.filename}</span></Link>}
+        <div className="sb-foot">
+          <div className="sb-user">
+            <span className="avatar" aria-hidden="true">{initials(user.display_name || user.username)}</span>
+            <span className="uname">{user.display_name}<span className="urole">{user.roles.join(", ")}</span></span>
+          </div>
+          <div className="sb-tools">
+            <HelpButton />
+            <ThemeToggle />
+            <button className="signout" onClick={logout} aria-label="Sign out" title="Sign out"><Icon name="logout" /></button>
+          </div>
+          <div className="sb-ver mono">v{__APP_VERSION__}</div>
         </div>
-      </header>
-      <LicenseBanner isAdmin={hasRole(user, "admin")} />
-      <main id="main" tabIndex={-1}>
-        <Routes>
-          <Route path="/" element={<Library />} />
-          <Route path="/rec/:id" element={<Editor />} />
-          <Route path="/live" element={<Live />} />
-          <Route path="/pending" element={<Navigate to="/live" replace />} />
-          <Route path="/exports" element={<Exports />} />
-          <Route path="/exports/:id" element={<ExportDetail />} />
-          {hasRole(user, "admin", "approver") && <Route path="/review" element={<Review />} />}
-          <Route path="/calendar" element={<Calendar />} />
-          <Route path="/performance" element={<Performance />} />
-          {hasRole(user, "admin", "approver") && <Route path="/monitor" element={<Monitor />} />}
-          {hasRole(user, "admin") && <Route path="/admin" element={<Admin />} />}
-          <Route path="*" element={<Navigate to="/" />} />
-        </Routes>
-      </main>
-      <footer className="app-footer">ClipCast <span className="mono">v{__APP_VERSION__}</span> · Video Publishing</footer>
+      </aside>
+      <div className="content">
+        <LicenseBanner isAdmin={hasRole(user, "admin")} />
+        <main id="main" tabIndex={-1}>
+          <Routes>
+            <Route path="/" element={<Library />} />
+            <Route path="/rec/:id" element={<Editor />} />
+            <Route path="/live" element={<Live />} />
+            <Route path="/pending" element={<Navigate to="/live" replace />} />
+            <Route path="/exports" element={<Exports />} />
+            <Route path="/exports/:id" element={<ExportDetail />} />
+            {hasRole(user, "admin", "approver") && <Route path="/review" element={<Review />} />}
+            <Route path="/calendar" element={<Calendar />} />
+            <Route path="/performance" element={<Performance />} />
+            {hasRole(user, "admin", "approver") && <Route path="/monitor" element={<Monitor />} />}
+            {hasRole(user, "admin") && <Route path="/admin" element={<Admin />} />}
+            <Route path="*" element={<Navigate to="/" />} />
+          </Routes>
+        </main>
+      </div>
     </div>
   );
 }

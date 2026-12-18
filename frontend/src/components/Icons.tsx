@@ -13,6 +13,10 @@ const PATHS: Record<string, ReactNode> = {
   chart: <><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></>,
   pulse: <><path d="M3 12h4l3-8 4 16 3-8h4" /></>,
   send: <><path d="m22 2-11 11M22 2l-7 20-4-9-9-4 20-7Z" /></>,
+  menu: <><path d="M4 7h16M4 12h16M4 17h16" /></>,
+  close: <><path d="M6 6l12 12M18 6 6 18" /></>,
+  logout: <><path d="M9 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3" /><path d="M16 8l4 4-4 4M20 12H9" /></>,
+  play: <path d="M7 4.5v15L19 12 7 4.5Z" fill="currentColor" />,
 };
 
 export default function Icon({ name }: { name: keyof typeof PATHS | string }) {
