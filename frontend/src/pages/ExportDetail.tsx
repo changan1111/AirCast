@@ -67,7 +67,7 @@ export default function ExportDetail() {
           <div className="panel">
             {e.provisional && <div className="warnbox"><b>Provisional clip.</b> Cut from the live capture while the recording was still being written. {e.superseded_by
               ? <>The final-quality version cut from the finished original is <Link to={`/exports/${e.superseded_by}`}>export #{e.superseded_by}</Link>.</>
-              : "When the recording ends, ClipCast cuts the same frames from the original and links it here."}</div>}
+              : "When the recording ends, AirCast cuts the same frames from the original and links it here."}</div>}
             <h3>1 · Watch the final MP4</h3>
             {ready ? <video ref={vref} controls src={`/api/exports/${e.id}/media`} style={{ width: "100%", maxHeight: 520, background: "#000" }} /> : <div className="muted">Not available yet.</div>}
             <div className="muted small">{e.stack ? `${e.stack.layout === "side" ? `16:9 news 1920×1080, text pane on the ${e.stack.pane === "left" ? "left" : "right"}` : "9:16 stacked 1080×1920"}${e.stack.clip_b ? `, second clip ${e.stack.clip_b.filename}` : ", one clip"}, sound from ${e.stack.audio === "a" ? "the main clip" : e.stack.audio === "b" ? "the second clip" : "both clips"}` : e.preset === "landscape" ? "16:9 landscape 1920×1080" : `9:16 vertical 1080×1920, crop position ${Math.round(e.crop_pos * 100)}%`} · {e.in_tc} → {e.out_tc} · {e.duration_s.toFixed(2)} s clip{e.branding_template_name ? ` · branding “${e.branding_template_name}”` : " · no branding"}{e.output_size ? ` · ${fmtBytes(e.output_size)}` : ""}</div>

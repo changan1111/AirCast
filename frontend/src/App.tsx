@@ -31,7 +31,7 @@ function Login() {
   return (
     <div className="login">
       <aside className="login-hero">
-        <img src="/clipcast-logo.png" alt="ClipCast" className="hero-logo" />
+        <img src="/aircast-logo.png" alt="AirCast" className="hero-logo" />
         <h1>From the broadcast recording to every <span>social platform</span>.</h1>
         <ul className="hero-points">
           <li><span className="ico"><Icon name="scissors" /></span><div><b>Clip</b>Mark In and Out on the original recording, frame-accurate.</div></li>
@@ -41,9 +41,9 @@ function Login() {
       </aside>
       <div className="login-side">
         <div className="card">
-          <img src="/clipcast-logo.png" alt="ClipCast" className="login-logo" />
+          <img src="/aircast-logo.png" alt="AirCast" className="login-logo" />
           <h2>Sign in</h2>
-          <p className="muted" style={{ margin: "4px 0 12px" }}>Welcome back. Use your ClipCast account.</p>
+          <p className="muted" style={{ margin: "4px 0 12px" }}>Welcome back. Use your AirCast account.</p>
           <label>Username<input value={u} autoFocus autoComplete="username" onChange={(e) => setU(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submit()} /></label>
           <label>Password
             <div className="pw">
@@ -69,7 +69,7 @@ function ChangePassword({ onDone }: { onDone: () => void }) {
   };
   return (
     <div className="login" style={{ gridTemplateColumns: "1fr" }}><div className="login-side"><div className="card">
-      <img src="/clipcast-logo.png" alt="ClipCast" className="login-logo" style={{ display: "block" }} />
+      <img src="/aircast-logo.png" alt="AirCast" className="login-logo" style={{ display: "block" }} />
       <h2>Set a new password</h2>
       <p className="muted">Your administrator requires a new password before you continue (12+ characters, upper and lower case, a digit).</p>
       <label>Current password<input type="password" autoComplete="current-password" value={cur} onChange={(e) => setCur(e.target.value)} /></label>
@@ -134,13 +134,13 @@ export default function App() {
     const h = (e: KeyboardEvent) => { if (e.key === "Escape") setNavOpen(false); };
     window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h);
   }, [navOpen]);
-  useEffect(() => { const t = pageTitle(loc.pathname); document.title = t ? `${t} · ClipCast` : "ClipCast · Video Publishing"; }, [loc.pathname]);
+  useEffect(() => { const t = pageTitle(loc.pathname); document.title = t ? `${t} · AirCast` : "AirCast · Video Publishing"; }, [loc.pathname]);
   const resume = listDrafts().find((d) => loc.pathname !== `/rec/${d.id}`);          // unfinished work in another recording (re-read on every page change)
   if (loading) return <div style={{ padding: 28 }}><PageSkel /></div>;
   if (!user) return <Login />;
   if (user.must_change_password && !forceDone) return <ChangePassword onDone={() => setForceDone(true)} />;
   const brand = (
-    <Link to="/" className="sb-brand" aria-label="ClipCast home"><img src="/clipcast-mark.svg" alt="" /><span>ClipCast</span></Link>
+    <Link to="/" className="sb-brand" aria-label="AirCast home"><img src="/aircast-mark.svg" alt="" /><span>AirCast</span></Link>
   );
   return (
     <div className={`app${navOpen ? " nav-open" : ""}`}>

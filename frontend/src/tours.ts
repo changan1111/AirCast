@@ -10,7 +10,7 @@ export const TOURS: Record<string, TourDef> = {
     steps: [
       { title: "Welcome to AirCast", body: "A 1-minute look around. Use the Next button or the arrow keys. Press Esc any time to leave." },
       { target: '[data-tour="nav-library"]', title: "Recordings", body: "Start here. Every finished broadcast recording appears in this list. Pick one to cut a clip from it." },
-      { target: '[data-tour="nav-live"]', title: "Live", body: "Clip from a recording that is still being written. ClipCast cuts it from the finished file." },
+      { target: '[data-tour="nav-live"]', title: "Live", body: "Clip from a recording that is still being written. AirCast cuts it from the finished file." },
       { target: '[data-tour="nav-exports"]', title: "Exports", body: "Your finished clips. Download them, send them for review, or publish them." },
       { target: '[data-tour="nav-review"]', title: "Review", body: "Approvers check clips here and approve them before anything goes online." },
       { target: '[data-tour="nav-calendar"]', title: "Calendar", body: "See what was posted and what is waiting for its time." },
@@ -39,7 +39,7 @@ export const TOURS: Record<string, TourDef> = {
       { target: '[data-tour="marks"]', title: "Mark In and Out", body: "Move to the start and press I (or Set In). Move to the end and press O (or Set Out). You can also type a timecode and press Enter." },
       { target: '.layoutpick', title: "Choose the screen layout", body: "16:9 for YouTube and TV, 9:16 for Shorts and Reels, 1:1 for feed posts, or a news layout with a text pane. The drawing shows where each clip goes." },
       { target: '[data-tour="export-panel"]', title: "Export settings", body: "Pick a branding template, add optional lower-third text, and give the clip a name. In, Out and Length are summarised here." },
-      { target: '[data-tour="pieces"]', title: "Join several parts (optional)", body: "Mark one range, press “Add as piece”, then mark another. ClipCast joins the pieces in order." },
+      { target: '[data-tour="pieces"]', title: "Join several parts (optional)", body: "Mark one range, press “Add as piece”, then mark another. AirCast joins the pieces in order." },
       { target: '[data-tour="export-btn"]', title: "Export", body: "When the marks are valid this turns on. You will review the finished clip before anything is published." },
     ],
   },
@@ -55,7 +55,7 @@ export const TOURS: Record<string, TourDef> = {
     id: "live", name: "Live page",
     steps: [
       { target: '[data-tour="page-head"]', title: "Live recordings", body: "Use this when the recording is still being written." },
-      { target: 'table.grid', title: "Your live requests", body: "Each row is a range you asked for. ClipCast cuts it when the recording is finished." },
+      { target: 'table.grid', title: "Your live requests", body: "Each row is a range you asked for. AirCast cuts it when the recording is finished." },
     ],
   },
   review: {

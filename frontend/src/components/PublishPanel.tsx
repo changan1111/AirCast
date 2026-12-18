@@ -7,7 +7,7 @@ import { useDialog } from "./Feedback";
 const BADGE: Record<string, string> = { published: "ok", dry_run_done: "muted", queued: "warn", running: "warn", waiting: "warn", failed: "bad", cancelled: "muted", needs_attention: "bad" };
 const LABEL: Record<string, string> = { published: "Published", dry_run_done: "Dry run OK (nothing sent)", queued: "Queued", running: "Publishing…", waiting: "Waiting", failed: "Failed", cancelled: "Cancelled", needs_attention: "Needs a person" };
 
-export default function PublishPanel({ exp }: { exp: ExportRow }) {
+export default function PublishPanel({ exp, bare }: { exp: ExportRow; bare?: boolean }) {
   const { user } = useAuth();
   const dlg = useDialog();
   const canPublish = hasRole(user, "admin", "approver");
@@ -48,7 +48,7 @@ export default function PublishPanel({ exp }: { exp: ExportRow }) {
           <div className="dlg-chips">{names.map((n) => <span className="dlg-chip" key={n}>{n}</span>)}</div>
           {when === "later" && <p>Scheduled for <b>{fmtDate(atDate.toISOString())}</b> (your computer's time). It posts by itself at that time; until then you can change or cancel it.</p>}
           {pub && <div className="warnbox">The YouTube video will be <b>PUBLIC</b> {when === "later" ? "when it posts" : "immediately"}.</div>}
-          {when !== "later" && <p className="muted small" style={{ marginBottom: 0 }}>This cannot be undone from ClipCast.</p>}
+          {when !== "later" && <p className="muted small" style={{ marginBottom: 0 }}>This cannot be undone from AirCast.</p>}
         </>
       ),
     });
@@ -81,10 +81,10 @@ export default function PublishPanel({ exp }: { exp: ExportRow }) {
     else if (a === "discard") { const note = await dlg.prompt({ title: "Forget this attempt", label: "Reason (optional)", confirmText: "Discard" }); if (note !== null) act(p, "resolve", { action: "discard", note }); }
   };
 
-  if (exp.review_state !== "approved" && !pubs.length) return <div className="panel"><h3>5 · Publish</h3><div className="muted">Publishing becomes available after the export is approved.</div></div>;
+  if (exp.review_state !== "approved" && !pubs.length) return <div className={bare ? "pubbare" : "panel"}>{!bare && <h3>5 · Publish</h3>}<div className="muted">Publishing becomes available after the export is approved.</div></div>;
   return (
-    <div className="panel">
-      <h3>5 · Publish</h3>
+    <div className={bare ? "pubbare" : "panel"}>
+      {!bare && <h3>5 · Publish</h3>}
       {err && <div className="error" role="alert">{err}</div>}<OkToast text={ok} />
       {targets && !targets.enabled && <div className="warnbox">Publishing is switched OFF by an administrator.</div>}
       {canPublish && exp.review_state === "approved" && targets && (
@@ -125,16 +125,16 @@ export default function PublishPanel({ exp }: { exp: ExportRow }) {
       )}
       {!canPublish && exp.review_state === "approved" && <div className="muted small">Only the social media team (approver) or an administrator can publish.</div>}
       {pubs.length > 0 && (
-        <table className="grid" style={{ marginTop: 10 }}><thead><tr><th scope="col">Where</th><th scope="col">Status</th><th scope="col">Result</th><th scope="col"></th></tr></thead><tbody>
+        <div className="publist">
           {pubs.map((p) => (
-            <tr key={p.id}>
-              <td>{PLATFORM_NAME[p.platform]}<div className="muted small">{p.account_label}{p.mode === "dry_run" ? " · dry run" : ""}</div></td>
-              <td><span className={`badge ${p.scheduled ? "info" : BADGE[p.state]}`}>{p.scheduled ? "Scheduled" : LABEL[p.state]}</span>
+            <div className="pubrow" key={p.id}>
+              <div className="pubwhere"><b>{PLATFORM_NAME[p.platform]}</b><div className="muted small">{p.account_label}{p.mode === "dry_run" ? " · dry run" : ""}</div></div>
+              <div className="pubstatus"><span className={`badge ${p.scheduled ? "info" : BADGE[p.state]}`}>{p.scheduled ? "Scheduled" : LABEL[p.state]}</span>
                 {p.scheduled && p.scheduled_at && <div className="muted small">posts {fmtDate(p.scheduled_at)}</div>}
                 {p.state === "waiting" && p.next_run_at && <div className="muted small">next try {fmtDate(p.next_run_at)}</div>}
-                {p.state === "queued" && p.attempts > 0 && <div className="muted small">attempt {p.attempts}, resuming…</div>}</td>
-              <td className="small">{p.external_url ? <a href={p.external_url} target="_blank" rel="noreferrer">{p.external_url}</a> : p.last_error}
-                {p.state === "needs_attention" && <div className="error small">The result is uncertain. Check the platform before doing anything: ClipCast will not retry on its own.</div>}
+                {p.state === "queued" && p.attempts > 0 && <div className="muted small">attempt {p.attempts}, resuming…</div>}</div>
+              <div className="pubres small">{p.external_url ? <a href={p.external_url} target="_blank" rel="noreferrer">{p.external_url}</a> : p.last_error}
+                {p.state === "needs_attention" && <div className="error small">The result is uncertain. Check the platform before doing anything: AirCast will not retry on its own.</div>}
                 {p.warnings.map((w, i) => <div key={i} className="muted">{w}</div>)}
                 {p.state === "published" && p.mode === "live" && (
                   <div className="small" style={{ marginTop: 4 }}>
@@ -142,8 +142,8 @@ export default function PublishPanel({ exp }: { exp: ExportRow }) {
                       ? <span title={p.metrics.fetched_at ? `read ${fmtDate(p.metrics.fetched_at)}` : ""}>👁 {fmtNum(p.metrics.views)} · 👍 {fmtNum(p.metrics.likes)} · 💬 {fmtNum(p.metrics.comments)}{p.metrics.shares != null ? ` · ↗ ${fmtNum(p.metrics.shares)}` : ""}</span>
                       : <span className="muted">numbers not read yet</span>}
                     {p.metrics_detail && p.metrics_status !== "ok" && <div className="muted">{p.metrics_detail}</div>}
-                  </div>)}</td>
-              <td className="actions">
+                  </div>)}</div>
+              <div className="pubact">
                 {canPublish && p.scheduled && <button onClick={() => act(p, "publish-now")}>Publish now</button>}
                 {canPublish && p.scheduled && <button onClick={() => reschedule(p)}>Reschedule…</button>}
                 {canPublish && p.state === "published" && p.mode === "live" && <button onClick={() => act(p, "metrics/refresh").then((done) => { if (done) setOk("The numbers will be read again within a couple of minutes."); })}>Refresh numbers</button>}
@@ -151,10 +151,10 @@ export default function PublishPanel({ exp }: { exp: ExportRow }) {
                 {canPublish && p.state === "waiting" && <button onClick={() => act(p, "retry")}>Retry now</button>}
                 {canPublish && ["queued", "waiting"].includes(p.state) && <button onClick={() => act(p, "cancel")}>Cancel</button>}
                 {hasRole(user, "admin") && ["needs_attention", "published"].includes(p.state) && <button onClick={() => resolve(p)}>Resolve…</button>}
-              </td>
-            </tr>
+              </div>
+            </div>
           ))}
-        </tbody></table>
+        </div>
       )}
     </div>
   );

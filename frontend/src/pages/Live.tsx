@@ -58,7 +58,7 @@ function LivePlayer({ id, inTc, outTc, preset, onUse }: { id: number; inTc: stri
         <Markers id={id} currentTc={currentTc} onUse={onUse} />
         <div className="pubbox">
           <b>Instant clip</b>
-          <div className="muted small">Made in seconds from the live capture (In {inTc || "--"} → Out {outTc || "--"}, {preset === "vertical" ? "9:16" : preset === "square" ? "1:1" : "16:9"}; set them above). {d?.mode === "copy" ? <>It keeps the <b>original picture and sound</b> (no extra quality loss). </> : <>It is cut from a re-encoded copy, so it is a little softer. </>}It is marked <b>provisional</b>: when the recording ends, ClipCast also cuts the same frames from the finished file and links it. The Out point must already be inside the preview.</div>
+          <div className="muted small">Made in seconds from the live capture (In {inTc || "--"} → Out {outTc || "--"}, {preset === "vertical" ? "9:16" : preset === "square" ? "1:1" : "16:9"}; set them above). {d?.mode === "copy" ? <>It keeps the <b>original picture and sound</b> (no extra quality loss). </> : <>It is cut from a re-encoded copy, so it is a little softer. </>}It is marked <b>provisional</b>: when the recording ends, AirCast also cuts the same frames from the finished file and links it. The Out point must already be inside the preview.</div>
           <input value={cname} placeholder="Name (optional)" maxLength={200} onChange={(e) => setCname(e.target.value)} />
           <button className="primary" disabled={!tcOk} onClick={instant}>Make clip now</button>
           {made && <div className="okbox">Clip #{made} is being made. <Link to="/exports">Open Exports</Link></div>}
@@ -89,15 +89,15 @@ export default function Live() {
     setErr(""); setOk("");
     try {
       await api("POST", "/api/pending-clips", { recording_id: Number(f.rec), in_tc: f.inTc.trim(), out_tc: f.untilEnd ? null : f.outTc.trim(), until_end: f.untilEnd, instant: f.instant && !f.untilEnd, preset: f.preset, name: f.name || null });
-      setOk("Saved. ClipCast will make the clip by itself when the recording is finished and checked."); setF({ ...f, inTc: "", outTc: "", name: "" }); load();
+      setOk("Saved. AirCast will make the clip by itself when the recording is finished and checked."); setF({ ...f, inTc: "", outTc: "", name: "" }); load();
     } catch (e: any) { setErr(e.message); }
   };
   const cancel = async (id: number) => { setErr(""); try { await api("POST", `/api/pending-clips/${id}/cancel`); load(); } catch (e: any) { setErr(e.message); } };
 
   return (
     <div>
-      <PageHead title="Live recordings" sub="Clip from a recording that is still being written. ClipCast cuts it from the finished file." />
-      <div className="box">ClipCast never cuts from a file that is still being written: on tests, such cuts land on the wrong frames. Give the timecodes now (the Out may be in the future, or
+      <PageHead title="Live recordings" sub="Clip from a recording that is still being written. AirCast cuts it from the finished file." />
+      <div className="box">AirCast never cuts from a file that is still being written: on tests, such cuts land on the wrong frames. Give the timecodes now (the Out may be in the future, or
         “until the recording ends”). The clip is made automatically from the <b>finished</b> file, with all the usual frame checks.</div>
       {err && <div className="error" role="alert">{err}</div>}<OkToast text={ok} />
       <h3>Recording now</h3>
@@ -137,7 +137,7 @@ export default function Live() {
             <td><span className={`badge ${p.state === "created" ? "ok" : p.state === "failed" ? "bad" : p.state === "waiting" ? "warn" : "muted"}`}>{p.state}</span><div className="muted small">{p.message}</div></td>
             <td className="actions">{p.export_id && <Link to={`/exports/${p.export_id}`}>Open export #{p.export_id}</Link>} {p.state === "waiting" && canMake && <button onClick={() => cancel(p.id)}>Cancel</button>}</td>
           </tr>))}
-        {!items.length && <tr><td colSpan={4}><EmptyState icon="live" title="No requests yet" hint="Fill in the form above. ClipCast will make the clip when the recording is finished." /></td></tr>}
+        {!items.length && <tr><td colSpan={4}><EmptyState icon="live" title="No requests yet" hint="Fill in the form above. AirCast will make the clip when the recording is finished." /></td></tr>}
       </tbody></table>
     </div>
   );

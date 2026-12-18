@@ -142,7 +142,7 @@ export default function Editor() {
     }
     return () => window.clearTimeout(t);
   }, [chunk?.recording_id, chunk?.proxy_status]);   // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => { document.title = "ClipCast · Video Publishing"; }, []);
+  useEffect(() => () => { document.title = "AirCast · Video Publishing"; }, []);
 
   const [hint, setHint] = useState(""), [moments, setMoments] = useState<{ rid: number; second: number; above_typical_db: number }[]>([]);
   const autoCrop = async () => {
@@ -331,7 +331,7 @@ export default function Editor() {
       setTimeout(() => nav(`/exports/${r.id}`), 900);
     } catch (e) {
       const ae = e as ApiError;
-      setMsg({ ok: false, text: ae.code === "missing_chunk" ? `Cannot export: ${ae.message}. A recording needed for this clip is missing, so ClipCast will not create an incomplete clip.` : ae.message });
+      setMsg({ ok: false, text: ae.code === "missing_chunk" ? `Cannot export: ${ae.message}. A recording needed for this clip is missing, so AirCast will not create an incomplete clip.` : ae.message });
     } finally { setBusy(false); }
   };
 
