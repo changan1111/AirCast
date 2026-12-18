@@ -266,6 +266,48 @@ function Branding() {
 
 const PNAME: Record<string, string> = { youtube: "YouTube", facebook: "Facebook Reels", instagram: "Instagram Reels", x: "X" };
 
+function SocialIcon({ platform, size = 20 }: { platform: "youtube" | "facebook" | "instagram" | "x"; size?: number }) {
+  if (platform === "youtube") return (
+    <span className="social-icon" aria-hidden="true">
+      <svg width={size} height={size} viewBox="0 0 24 24">
+        <rect x="2" y="5" width="20" height="14" rx="4" fill="#ff0000" />
+        <path d="M10 9l5 3-5 3V9z" fill="#fff" />
+      </svg>
+    </span>
+  );
+  if (platform === "facebook") return (
+    <span className="social-icon" aria-hidden="true">
+      <svg width={size} height={size} viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="10" fill="#1877f2" />
+        <path d="M13.6 21v-8h2.7l.4-3h-3.1V8.1c0-.9.3-1.5 1.6-1.5h1.7V3.9c-.3-.1-1.3-.2-2.5-.2-2.5 0-4.2 1.5-4.2 4.3V10H7.5v3h2.7v8h3.4z" fill="#fff" />
+      </svg>
+    </span>
+  );
+  if (platform === "instagram") return (
+    <span className="social-icon" aria-hidden="true">
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+        <defs>
+          <linearGradient id="instagram-gradient" x1="4" y1="20" x2="20" y2="4" gradientUnits="userSpaceOnUse">
+            <stop stopColor="#ffd600" />
+            <stop offset=".5" stopColor="#ff0069" />
+            <stop offset="1" stopColor="#7638fa" />
+          </linearGradient>
+        </defs>
+        <rect x="3" y="3" width="18" height="18" rx="5" stroke="url(#instagram-gradient)" strokeWidth="2" />
+        <circle cx="12" cy="12" r="4" stroke="url(#instagram-gradient)" strokeWidth="2" />
+        <circle cx="17.5" cy="6.5" r="1" fill="#7638fa" />
+      </svg>
+    </span>
+  );
+  return (
+    <span className="social-icon" aria-hidden="true">
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor">
+        <path d="M18.9 2H22l-6.8 7.8L23.2 22h-6.3l-4.9-6.5L6.4 22H3.2l7.3-8.4L2.9 2h6.5l4.4 5.9L18.9 2zm-1.1 18h1.7L8.4 3.9H6.6L17.8 20z" />
+      </svg>
+    </span>
+  );
+}
+
 function Publishing() {
   const [st, setSt] = useState<any>(null);
   const [err, setErr] = useState(""), [ok, setOk] = useState("");
@@ -301,7 +343,7 @@ function Publishing() {
       <h3>Platforms</h3>
       <table className="grid"><thead><tr><th scope="col">Platform</th><th scope="col">Mode</th><th scope="col">Limits and defaults (editable; rules change, check each platform's current documentation)</th><th scope="col"></th></tr></thead><tbody>
         {st.platforms.map((p: any) => (
-          <tr key={p.platform}><td><b>{PNAME[p.platform]}</b></td>
+          <tr key={p.platform}><td><span className="platform-name">{p.platform === "x" ? <SocialIcon platform="x" /> : p.platform === "youtube" ? <SocialIcon platform="youtube" /> : p.platform === "facebook" ? <SocialIcon platform="facebook" /> : <SocialIcon platform="instagram" />}<b>{PNAME[p.platform]}</b></span></td>
             <td><select value={cfg[p.platform]?.__mode ?? p.mode} onChange={(e) => setC(p, "__mode", e.target.value)}><option value="off">off</option><option value="dry_run">dry run (checks only, sends nothing)</option><option value="live">live</option></select></td>
             <td><div className="formgrid">{Object.keys(p.defaults).map((k) => {
               const d = p.defaults[k], v = cur(p, k);
@@ -314,9 +356,9 @@ function Publishing() {
       </tbody></table>
       <h3>Accounts</h3>
       <div className="filters">
-        <button onClick={() => connect("youtube")} disabled={!st.oauth_clients.youtube}>Connect YouTube</button>
-        <button onClick={() => connect("meta")} disabled={!st.oauth_clients.meta}>Connect Facebook / Instagram</button>
-        <button onClick={() => connect("x")} disabled={!st.oauth_clients.x}>Connect X</button>
+        <button onClick={() => connect("youtube")} disabled={!st.oauth_clients.youtube}><SocialIcon platform="youtube" />Connect YouTube</button>
+        <button onClick={() => connect("meta")} disabled={!st.oauth_clients.meta}><span className="social-icon-list"><SocialIcon platform="facebook" /><SocialIcon platform="instagram" /></span>Connect Facebook / Instagram</button>
+        <button onClick={() => connect("x")} disabled={!st.oauth_clients.x}><SocialIcon platform="x" />Connect X</button>
         <span className="muted small">Redirect URIs to register with each provider: {Object.values(st.redirect_uris).join("  ·  ")}</span>
       </div>
       <table className="grid"><thead><tr><th scope="col">Platform</th><th scope="col">Account</th><th scope="col">Credentials</th><th scope="col">Enabled</th><th scope="col"></th></tr></thead><tbody>
