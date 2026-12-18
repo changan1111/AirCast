@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { OkToast } from "../components/Feedback";
+import { PageSkel } from "../components/States";
 import { Link, useParams } from "react-router-dom";
 import { api, ExportRow, hasRole, fmtBytes, fmtDate, upload } from "../api";
 import { useAuth } from "../auth";
@@ -32,7 +34,7 @@ export default function ExportDetail() {
   }, [id]);
   useEffect(() => { load(); const iv = setInterval(() => { if (!dirty.current) load(); }, 3000); return () => clearInterval(iv); }, [load]);
 
-  if (!e) return <div>{err ? <div className="error">{err}</div> : <span className="muted">Loading…</span>}</div>;
+  if (!e) return err ? <div className="error" role="alert">{err}</div> : <PageSkel />;
   const mine = hasRole(user, "admin") || e.created_by === user?.id;
   const fps = e.fps_num / e.fps_den;
   const canReview = hasRole(user, "admin", "approver") && e.review_state === "submitted" && (e as any).submitted_by !== user?.id;
@@ -58,7 +60,7 @@ export default function ExportDetail() {
   return (
     <div>
       <div className="crumbs"><Link to="/exports">‹ Exports</Link> / <b>#{e.id} {e.title || e.name || ""}</b></div>
-      {err && <div className="error">{err}</div>}{ok && <div className="okbox">{ok}</div>}
+      {err && <div className="error" role="alert">{err}</div>}<OkToast text={ok} />
       {!ready && <div className="warnbox">This export is <b>{e.state}</b>{e.error ? `: ${e.error}` : ""}. Review tools appear when it is ready.</div>}
       <div className="detail">
         <div>

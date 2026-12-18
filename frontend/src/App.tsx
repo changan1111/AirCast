@@ -15,6 +15,8 @@ import Performance from "./pages/Performance";
 import Review from "./pages/Review";
 import Icon from "./components/Icons";
 import { HelpButton } from "./components/Tour";
+import ThemeToggle from "./components/ThemeToggle";
+import { PageSkel } from "./components/States";
 
 const initials = (n: string) => (n || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
 
@@ -43,7 +45,7 @@ function Login() {
           <p className="muted" style={{ margin: "4px 0 12px" }}>Welcome back. Use your ClipCast account.</p>
           <label>Username<input value={u} autoFocus autoComplete="username" onChange={(e) => setU(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submit()} /></label>
           <label>Password<input type="password" value={p} autoComplete="current-password" onChange={(e) => setP(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submit()} /></label>
-          {err && <div className="error">{err}</div>}
+          {err && <div className="error" role="alert">{err}</div>}
           <button className="primary" disabled={busy || !u || !p} onClick={submit}>{busy ? "Signing in…" : "Sign in"}</button>
         </div>
       </div>
@@ -66,7 +68,7 @@ function ChangePassword({ onDone }: { onDone: () => void }) {
       <label>Current password<input type="password" value={cur} onChange={(e) => setCur(e.target.value)} /></label>
       <label>New password<input type="password" value={n1} onChange={(e) => setN1(e.target.value)} /></label>
       <label>Repeat new password<input type="password" value={n2} onChange={(e) => setN2(e.target.value)} /></label>
-      {err && <div className="error">{err}</div>}
+      {err && <div className="error" role="alert">{err}</div>}
       <button className="primary" onClick={go}>Change password</button>
     </div></div></div>
   );
@@ -100,30 +102,36 @@ function LicenseBanner({ isAdmin }: { isAdmin: boolean }) {
   );
 }
 
+const TITLES: [RegExp, string][] = [[/^\/$/, "Recordings"], [/^\/rec\//, "Clip editor"], [/^\/live/, "Live"], [/^\/exports\/[^/]+/, "Export"], [/^\/exports/, "Exports"], [/^\/review/, "Review"], [/^\/calendar/, "Calendar"], [/^\/performance/, "Performance"], [/^\/monitor/, "Monitor"], [/^\/admin/, "Admin"]];
+const pageTitle = (path: string) => TITLES.find(([re]) => re.test(path))?.[1] || "";
+
 export default function App() {
   const { user, loading, logout } = useAuth();
   const [forceDone, setForceDone] = useState(false);
   const loc = useLocation();
+  useEffect(() => { const t = pageTitle(loc.pathname); document.title = t ? `${t} · ClipCast` : "ClipCast · Video Publishing"; }, [loc.pathname]);
   const resume = listDrafts().find((d) => loc.pathname !== `/rec/${d.id}`);          // unfinished work in another recording (re-read on every page change)
-  if (loading) return <div className="center muted">Loading…</div>;
+  if (loading) return <div style={{ padding: 28 }}><PageSkel /></div>;
   if (!user) return <Login />;
   if (user.must_change_password && !forceDone) return <ChangePassword onDone={() => setForceDone(true)} />;
   return (
     <div className="app">
+      <a href="#main" className="skip">Skip to main content</a>
       <header>
         <Link to="/" className="brand" aria-label="ClipCast home"><img src="/clipcast-logo.png" alt="ClipCast" className="brand-logo" /></Link>
         <nav aria-label="Main">
-          <NavLink to="/" end data-tour="nav-library"><Icon name="library" />Recordings</NavLink>
-          {hasRole(user, "admin", "editor") && <NavLink to="/live" data-tour="nav-live"><Icon name="live" />Live</NavLink>}
-          <NavLink to="/exports" data-tour="nav-exports"><Icon name="exports" />Exports</NavLink>
-          {hasRole(user, "admin", "approver") && <NavLink to="/review" data-tour="nav-review"><Icon name="review" />Review</NavLink>}
-          <NavLink to="/calendar" data-tour="nav-calendar"><Icon name="calendar" />Calendar</NavLink>
-          <NavLink to="/performance" data-tour="nav-performance"><Icon name="chart" />Performance</NavLink>
-          {hasRole(user, "admin", "approver") && <NavLink to="/monitor" data-tour="nav-monitor"><Icon name="pulse" />Monitor<MonitorBadge /></NavLink>}
-          {hasRole(user, "admin") && <NavLink to="/admin" data-tour="nav-admin"><Icon name="admin" />Admin</NavLink>}
+          <NavLink to="/" end data-tour="nav-library" title="Recordings"><Icon name="library" /><span className="nl">Recordings</span></NavLink>
+          {hasRole(user, "admin", "editor") && <NavLink to="/live" data-tour="nav-live" title="Live"><Icon name="live" /><span className="nl">Live</span></NavLink>}
+          <NavLink to="/exports" data-tour="nav-exports" title="Exports"><Icon name="exports" /><span className="nl">Exports</span></NavLink>
+          {hasRole(user, "admin", "approver") && <NavLink to="/review" data-tour="nav-review" title="Review"><Icon name="review" /><span className="nl">Review</span></NavLink>}
+          <NavLink to="/calendar" data-tour="nav-calendar" title="Calendar"><Icon name="calendar" /><span className="nl">Calendar</span></NavLink>
+          <NavLink to="/performance" data-tour="nav-performance" title="Performance"><Icon name="chart" /><span className="nl">Performance</span></NavLink>
+          {hasRole(user, "admin", "approver") && <NavLink to="/monitor" data-tour="nav-monitor" title="Monitor"><Icon name="pulse" /><span className="nl">Monitor</span><MonitorBadge /></NavLink>}
+          {hasRole(user, "admin") && <NavLink to="/admin" data-tour="nav-admin" title="Admin"><Icon name="admin" /><span className="nl">Admin</span></NavLink>}
         </nav>
         {resume && <Link to={`/rec/${resume.id}`} className="resume" title="Your marks and settings are kept. Click to go back to this recording.">✎ Continue editing · {resume.filename}</Link>}
         <span className="spacer" />
+        <ThemeToggle />
         <HelpButton />
         <div className="userchip">
           <span className="avatar" aria-hidden="true">{initials(user.display_name || user.username)}</span>
@@ -132,7 +140,7 @@ export default function App() {
         </div>
       </header>
       <LicenseBanner isAdmin={hasRole(user, "admin")} />
-      <main>
+      <main id="main" tabIndex={-1}>
         <Routes>
           <Route path="/" element={<Library />} />
           <Route path="/rec/:id" element={<Editor />} />

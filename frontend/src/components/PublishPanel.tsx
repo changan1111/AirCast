@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
+import { OkToast } from "./Feedback";
 import { api, ApiError, hasRole, ExportRow, fmtDate, fmtNum, PLATFORM_NAME, Publication, TargetPlatform, toLocalInput } from "../api";
 import { useAuth } from "../auth";
+import { useDialog } from "./Feedback";
 
 const BADGE: Record<string, string> = { published: "ok", dry_run_done: "muted", queued: "warn", running: "warn", waiting: "warn", failed: "bad", cancelled: "muted", needs_attention: "bad" };
 const LABEL: Record<string, string> = { published: "Published", dry_run_done: "Dry run OK (nothing sent)", queued: "Queued", running: "Publishing…", waiting: "Waiting", failed: "Failed", cancelled: "Cancelled", needs_attention: "Needs a person" };
 
 export default function PublishPanel({ exp }: { exp: ExportRow }) {
   const { user } = useAuth();
+  const dlg = useDialog();
   const canPublish = hasRole(user, "admin", "approver");
   const [targets, setTargets] = useState<{ enabled: boolean; platforms: TargetPlatform[] } | null>(null);
   const [pubs, setPubs] = useState<Publication[]>([]);
@@ -35,7 +38,21 @@ export default function PublishPanel({ exp }: { exp: ExportRow }) {
     const b = body();
     const names = b.targets.map((t) => { const a = targets?.platforms.flatMap((p) => p.accounts.map((x) => ({ ...x, platform: p.platform, mode: p.mode }))).find((x) => x.id === t.account_id)!; return `${PLATFORM_NAME[a.platform]} · ${a.label}${a.mode === "dry_run" ? " (DRY RUN)" : ""}`; });
     const pub = b.targets.some((t) => (t.privacy || targets?.platforms.find((p) => p.platform === "youtube")?.default_privacy) === "public" && targets?.platforms.find((p) => p.accounts.some((a) => a.id === t.account_id))?.platform === "youtube");
-    if (!window.confirm(`Publish “${exp.title}” to:\n\n${names.join("\n")}\n\n${when === "later" ? `SCHEDULED for ${fmtDate(atDate.toISOString())} (your computer's time).\nIt posts by itself at that time; until then you can change or cancel it.\n\n` : ""}${pub ? (when === "later" ? "⚠ The YouTube video will be PUBLIC when it posts.\n\n" : "⚠ The YouTube video will be PUBLIC immediately.\n\n") : ""}${when === "later" ? "" : "This cannot be undone from ClipCast."}`)) return;
+    const sure = await dlg.confirm({
+      title: when === "later" ? "Schedule this post?" : "Publish now?",
+      tone: pub ? "danger" : "primary",
+      confirmText: when === "later" ? "Schedule" : "Publish",
+      body: (
+        <>
+          <p style={{ margin: "0 0 10px" }}>“{exp.title}” will go to:</p>
+          <div className="dlg-chips">{names.map((n) => <span className="dlg-chip" key={n}>{n}</span>)}</div>
+          {when === "later" && <p>Scheduled for <b>{fmtDate(atDate.toISOString())}</b> (your computer's time). It posts by itself at that time; until then you can change or cancel it.</p>}
+          {pub && <div className="warnbox">The YouTube video will be <b>PUBLIC</b> {when === "later" ? "when it posts" : "immediately"}.</div>}
+          {when !== "later" && <p className="muted small" style={{ marginBottom: 0 }}>This cannot be undone from ClipCast.</p>}
+        </>
+      ),
+    });
+    if (!sure) return;
     try { const r = await api<{ items: Publication[] }>("POST", `/api/exports/${exp.id}/publish`, b); setOk(r.items.some((i) => i.deduplicated) ? "Some targets were already published or in progress; nothing was duplicated." : when === "later" ? `Scheduled for ${fmtDate(atDate.toISOString())}.` : "Queued."); setSel({}); setCheck(null); load(); }
     catch (e) { setErr((e as ApiError).message); }
   };
@@ -43,25 +60,32 @@ export default function PublishPanel({ exp }: { exp: ExportRow }) {
     setErr(""); setOk("");
     try { await api("POST", `/api/publications/${p.id}/${what}`, payload); load(); return true; } catch (e) { setErr((e as ApiError).message); return false; }
   };
-  const reschedule = (p: Publication) => {
-    const s = window.prompt("New date and time (your computer's time), as YYYY-MM-DD HH:MM:", toLocalInput(new Date(p.scheduled_at || Date.now())).replace("T", " "));
-    if (!s) return;
-    const d = new Date(s.trim().replace(" ", "T"));
-    if (isNaN(d.getTime())) { setErr("That date and time was not understood. Use YYYY-MM-DD HH:MM."); return; }
+  const reschedule = async (p: Publication) => {
+    const v = await dlg.prompt({ title: "Reschedule this post", label: "New date and time (your computer's time)", type: "datetime-local", initial: toLocalInput(new Date(p.scheduled_at || Date.now())), confirmText: "Reschedule", required: true });
+    if (!v) return;
+    const d = new Date(v);
+    if (isNaN(d.getTime())) { setErr("That date and time was not understood."); return; }
     act(p, "reschedule", { scheduled_at: d.toISOString() });
   };
-  const resolve = (p: Publication) => {
-    const a = window.prompt("First check the account on the platform.\n\nType:\n  published  – the post IS there (you will enter its URL)\n  retry      – it is NOT there, try again (may duplicate if you are wrong)\n  discard    – forget this attempt", "");
-    if (a === "published") { const url = window.prompt("URL of the post on the platform:"); if (url) act(p, "resolve", { action: "mark_published", external_url: url }); }
-    else if (a === "retry") { if (window.confirm("Retry may create a duplicate if the first attempt actually posted. Continue?")) act(p, "resolve", { action: "retry_anyway", confirm: true }); }
-    else if (a === "discard") act(p, "resolve", { action: "discard", note: window.prompt("Reason (optional):") || "" });
+  const resolve = async (p: Publication) => {
+    const a = await dlg.choose({
+      title: "What happened to this post?", body: "First check the account on the platform, then choose:", confirmText: "Continue",
+      options: [
+        { value: "published", label: "It IS posted", hint: "You will enter its link." },
+        { value: "retry", label: "It is NOT there: try again", hint: "May create a duplicate if you are wrong." },
+        { value: "discard", label: "Forget this attempt" },
+      ],
+    });
+    if (a === "published") { const url = await dlg.prompt({ title: "Link to the post", label: "URL of the post on the platform", placeholder: "https://…", required: true, confirmText: "Save" }); if (url) act(p, "resolve", { action: "mark_published", external_url: url }); }
+    else if (a === "retry") { if (await dlg.confirm({ title: "Retry anyway?", body: "Retry may create a duplicate if the first attempt actually posted.", confirmText: "Retry", tone: "danger" })) act(p, "resolve", { action: "retry_anyway", confirm: true }); }
+    else if (a === "discard") { const note = await dlg.prompt({ title: "Forget this attempt", label: "Reason (optional)", confirmText: "Discard" }); if (note !== null) act(p, "resolve", { action: "discard", note }); }
   };
 
   if (exp.review_state !== "approved" && !pubs.length) return <div className="panel"><h3>5 · Publish</h3><div className="muted">Publishing becomes available after the export is approved.</div></div>;
   return (
     <div className="panel">
       <h3>5 · Publish</h3>
-      {err && <div className="error">{err}</div>}{ok && <div className="okbox">{ok}</div>}
+      {err && <div className="error" role="alert">{err}</div>}<OkToast text={ok} />
       {targets && !targets.enabled && <div className="warnbox">Publishing is switched OFF by an administrator.</div>}
       {canPublish && exp.review_state === "approved" && targets && (
         <div>
@@ -101,7 +125,7 @@ export default function PublishPanel({ exp }: { exp: ExportRow }) {
       )}
       {!canPublish && exp.review_state === "approved" && <div className="muted small">Only the social media team (approver) or an administrator can publish.</div>}
       {pubs.length > 0 && (
-        <table className="grid" style={{ marginTop: 10 }}><thead><tr><th>Where</th><th>Status</th><th>Result</th><th></th></tr></thead><tbody>
+        <table className="grid" style={{ marginTop: 10 }}><thead><tr><th scope="col">Where</th><th scope="col">Status</th><th scope="col">Result</th><th scope="col"></th></tr></thead><tbody>
           {pubs.map((p) => (
             <tr key={p.id}>
               <td>{PLATFORM_NAME[p.platform]}<div className="muted small">{p.account_label}{p.mode === "dry_run" ? " · dry run" : ""}</div></td>

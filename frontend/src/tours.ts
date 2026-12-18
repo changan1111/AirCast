@@ -8,7 +8,7 @@ export const TOURS: Record<string, TourDef> = {
   overview: {
     id: "overview", name: "App overview",
     steps: [
-      { title: "Welcome to AirCast", body: "A 1-minute look around. Use the Next button or the arrow keys. Press Esc any time to leave." },
+      { title: "Welcome to ClipCast", body: "A 1-minute look around. Use the Next button or the arrow keys. Press Esc any time to leave." },
       { target: '[data-tour="nav-library"]', title: "Recordings", body: "Start here. Every finished broadcast recording appears in this list. Pick one to cut a clip from it." },
       { target: '[data-tour="nav-live"]', title: "Live", body: "Clip from a recording that is still being written. ClipCast cuts it from the finished file." },
       { target: '[data-tour="nav-exports"]', title: "Exports", body: "Your finished clips. Download them, send them for review, or publish them." },

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { PageSkel } from "../components/States";
 import { Link } from "react-router-dom";
 import { api, fmtDate, PLATFORM_NAME } from "../api";
 import PageHead from "../components/PageHead";
@@ -13,8 +14,8 @@ export default function Monitor() {
   const load = useCallback(() => { api("GET", "/api/publishing/monitor").then((x) => { setD(x); setErr(""); }).catch((e) => setErr(e.message)); }, []);
   useEffect(() => { load(); const iv = setInterval(load, 20000); return () => clearInterval(iv); }, [load]);
 
-  if (err) return <div className="error">{err}</div>;
-  if (!d) return <div className="muted">Loading…</div>;
+  if (err) return <div className="error" role="alert">{err}</div>;
+  if (!d) return <PageSkel />;
   const c = d.counts;
   const maxErr = Math.max(1, ...d.error_classes.map((x: any) => x.n));
   return (
@@ -43,7 +44,7 @@ export default function Monitor() {
       {d.attention.length > 0 && (
         <div className="panel">
           <h3>Needs a look</h3>
-          <table className="grid"><thead><tr><th>When</th><th>Clip</th><th>Where</th><th>Status</th><th>Why</th></tr></thead><tbody>
+          <table className="grid"><thead><tr><th scope="col">When</th><th scope="col">Clip</th><th scope="col">Where</th><th scope="col">Status</th><th scope="col">Why</th></tr></thead><tbody>
             {d.attention.map((r: any) => (
               <tr key={r.id}>
                 <td className="nw">{fmtDate(r.when_at)}</td>
@@ -77,7 +78,7 @@ export default function Monitor() {
       <div className="panel">
         <h3>Accounts</h3>
         {!d.accounts.length ? <div className="muted">No account is connected yet (Admin → Publishing).</div> : (
-          <table className="grid"><thead><tr><th>Account</th><th>Status</th><th>Posts (30 days)</th><th>Failed</th><th>Last worked</th><th>Access valid until</th></tr></thead><tbody>
+          <table className="grid"><thead><tr><th scope="col">Account</th><th scope="col">Status</th><th scope="col">Posts (30 days)</th><th scope="col">Failed</th><th scope="col">Last worked</th><th scope="col">Access valid until</th></tr></thead><tbody>
             {d.accounts.map((a: any) => (
               <tr key={a.id}>
                 <td>{PLATFORM_NAME[a.platform]}<div className="muted small">{a.label}{a.external_name ? ` (${a.external_name})` : ""}</div></td>

@@ -1,4 +1,7 @@
 import { useEffect, useState } from "react";
+import { OkToast } from "../components/Feedback";
+import { EmptyState, PageSkel } from "../components/States";
+import { useDialog } from "../components/Feedback";
 import { api, ALL_ROLES, fmtDate, LicenseInfo, Recording, Role, upload } from "../api";
 import PageHead from "../components/PageHead";
 
@@ -30,8 +33,8 @@ function Status() {
     const load = () => api("GET", "/api/admin/status").then(setS).catch((e) => setErr(e.message));
     load(); const iv = setInterval(load, 5000); return () => clearInterval(iv);
   }, []);
-  if (err) return <div className="error">{err}</div>;
-  if (!s) return <div className="muted">Loading…</div>;
+  if (err) return <div className="error" role="alert">{err}</div>;
+  if (!s) return <PageSkel />;
   const Dot = ({ ok }: { ok: boolean }) => <span className={`dot ${ok ? "ok" : "bad"}`} />;
   return (
     <div className="cards">
@@ -50,7 +53,7 @@ function Status() {
         {!Object.keys(s.jobs).length && <div className="muted">empty</div>}</div>
       <div className="card"><h3>Workers</h3>
         {s.workers.map((w: any) => <div key={w.id}><Dot ok={w.alive} /> {w.id} <span className="muted small">{w.info?.threads} threads · {w.info?.free_gb} GB free</span></div>)}
-        {!s.workers.length && <div className="error">No worker has reported. Exports will not run.</div>}
+        {!s.workers.length && <div className="error" role="alert">No worker has reported. Exports will not run.</div>}
         <div className="muted small">Indexer last scan: {s.indexer ? `${fmtDate(s.indexer.updated_at)} (seen ${s.indexer.seen})` : "never"}</div></div>
       <div className="card"><h3>Settings in effect</h3>
         {Object.entries(s.settings).map(([k, v]) => <div key={k} className="small">{k}: <b>{String(v)}</b></div>)}
@@ -79,8 +82,8 @@ function Users() {
   const patch = async (id: number, body: any) => { setErr(""); try { await api("PATCH", `/api/admin/users/${id}`, body); load(); } catch (e: any) { setErr(e.message); } };
   return (
     <div>
-      {err && <div className="error">{err}</div>}{ok && <div className="okbox">{ok}</div>}
-      <table className="grid"><thead><tr><th>User</th><th>Name</th><th>Roles</th><th>Active</th><th>Last sign-in</th><th></th></tr></thead>
+      {err && <div className="error" role="alert">{err}</div>}<OkToast text={ok} />
+      <table className="grid"><thead><tr><th scope="col">User</th><th scope="col">Name</th><th scope="col">Roles</th><th scope="col">Active</th><th scope="col">Last sign-in</th><th scope="col"></th></tr></thead>
         <tbody>{rows.map((u) => (
           <tr key={u.id}><td className="mono">{u.username}</td><td>{u.display_name}</td>
             <td>{ALL_ROLES.map((r) => <label key={r} style={{ marginRight: 10, whiteSpace: "nowrap" }}><input type="checkbox" checked={u.roles.includes(r)} onChange={() => toggle(u, r)} /> {r}</label>)}</td>
@@ -110,8 +113,8 @@ function Jobs() {
   return (
     <div>
       <div className="filters"><select value={state} onChange={(e) => setState(e.target.value)}><option value="">all states</option>{["queued", "running", "succeeded", "failed", "cancelled"].map((s) => <option key={s}>{s}</option>)}</select></div>
-      {err && <div className="error">{err}</div>}
-      <table className="grid"><thead><tr><th>#</th><th>Type</th><th>State</th><th>Progress</th><th>Attempts</th><th>Created</th><th>Error</th><th></th></tr></thead>
+      {err && <div className="error" role="alert">{err}</div>}
+      <table className="grid"><thead><tr><th scope="col">#</th><th scope="col">Type</th><th scope="col">State</th><th scope="col">Progress</th><th scope="col">Attempts</th><th scope="col">Created</th><th scope="col">Error</th><th scope="col"></th></tr></thead>
         <tbody>{rows.map((j) => (
           <tr key={j.id}><td>{j.id}</td><td>{j.type}</td><td><span className={`badge ${j.state === "succeeded" ? "ok" : j.state === "failed" ? "bad" : j.state === "cancelled" ? "muted" : "warn"}`}>{j.state}</span></td>
             <td>{Math.round((j.progress || 0) * 100)}%</td><td>{j.attempts}/{j.max_attempts}</td><td>{fmtDate(j.created_at)}</td><td className="small">{(j.error || "").slice(0, 100)}</td>
@@ -133,7 +136,7 @@ function Audit() {
   return (
     <div>
       <div className="filters"><input placeholder="action prefix, e.g. export." value={action} onChange={(e) => setAction(e.target.value)} /><input placeholder="username" value={user} onChange={(e) => setUser(e.target.value)} /></div>
-      <table className="grid"><thead><tr><th>When</th><th>User</th><th>Action</th><th>Target</th><th>Details</th><th>IP</th></tr></thead>
+      <table className="grid"><thead><tr><th scope="col">When</th><th scope="col">User</th><th scope="col">Action</th><th scope="col">Target</th><th scope="col">Details</th><th scope="col">IP</th></tr></thead>
         <tbody>{rows.map((r) => <tr key={r.id}><td>{fmtDate(r.at)}</td><td>{r.username || "system"}</td><td className="mono">{r.action}</td><td>{r.target_type ? `${r.target_type} ${r.target_id}` : ""}</td><td className="small mono">{JSON.stringify(r.detail)}</td><td>{r.ip}</td></tr>)}</tbody></table>
     </div>
   );
@@ -196,25 +199,25 @@ function Branding() {
   return (
     <div>
       <p className="muted">Branding is optional for every export. Editors choose a template (or none) when they export. Logos are PNG with transparency; intro/outro are short MP4/MOV clips (max 30 s). Provide separate 9:16 versions for vertical exports; if none is set, vertical exports get no intro/outro.</p>
-      {err && <div className="error">{err}</div>}{ok && <div className="okbox">{ok}</div>}
+      {err && <div className="error" role="alert">{err}</div>}<OkToast text={ok} />
       <h3>Assets</h3>
       <div className="filters">
         <select value={up.kind} onChange={(e) => setUp({ ...up, kind: e.target.value })}><option value="logo">Logo (PNG)</option><option value="intro">Intro (video)</option><option value="outro">Outro (video)</option></select>
         <input placeholder="asset name" value={up.name} onChange={(e) => setUp({ ...up, name: e.target.value })} />
         <input type="file" disabled={!up.name} onChange={(e) => e.target.files?.[0] && doUpload(e.target.files[0])} />
       </div>
-      <table className="grid"><thead><tr><th>Name</th><th>Kind</th><th>Details</th><th></th></tr></thead><tbody>
+      <table className="grid"><thead><tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Details</th><th scope="col"></th></tr></thead><tbody>
         {assets.map((a) => (<tr key={a.id}><td>{a.kind === "logo" && <img className="mini" src={`/api/admin/branding/assets/${a.id}/file`} alt="" style={{ background: "#555" }} />}{a.name}</td><td>{a.kind}</td>
           <td className="small">{a.width}×{a.height}{a.duration_s ? ` · ${a.duration_s.toFixed(1)} s · ${a.has_audio ? "audio" : "silent"}` : ""}</td><td><button onClick={() => delAsset(a.id)}>Delete</button></td></tr>))}
-        {!assets.length && <tr><td colSpan={4} className="muted center">No assets yet.</td></tr>}</tbody></table>
+        {!assets.length && <tr><td colSpan={4}><EmptyState icon="exports" title="No assets yet" hint="Upload a logo or graphic to use in branding templates." /></td></tr>}</tbody></table>
       <h3>Templates</h3>
       <p><button onClick={() => setEditing(blank())}>New template</button></p>
-      <table className="grid"><thead><tr><th>Name</th><th>Contents</th><th>Preview</th><th></th></tr></thead><tbody>
+      <table className="grid"><thead><tr><th scope="col">Name</th><th scope="col">Contents</th><th scope="col">Preview</th><th scope="col"></th></tr></thead><tbody>
         {tpls.map((t) => (<tr key={t.id}><td>{t.name}{t.is_default && <span className="badge ok" style={{ marginLeft: 6 }}>default</span>}<div className="muted small">v{t.version} · {t.description}</div></td>
           <td className="small">{[t.config.logo && "logo", t.config.intro && "intro", t.config.outro && "outro", t.config.lower_third && "lower-third"].filter(Boolean).join(", ")}</td>
           <td className="actions"><button onClick={() => preview(t.id, "landscape")}>16:9</button> <button onClick={() => preview(t.id, "vertical")}>9:16</button></td>
           <td className="actions"><button onClick={() => setEditing(JSON.parse(JSON.stringify(t)))}>Edit</button> <button onClick={async () => { await api("DELETE", `/api/admin/branding/templates/${t.id}`); load(); }}>Delete</button></td></tr>))}
-        {!tpls.length && <tr><td colSpan={4} className="muted center">No templates yet. Editors will export without branding.</td></tr>}</tbody></table>
+        {!tpls.length && <tr><td colSpan={4}><EmptyState icon="reframe" title="No templates yet" hint="Editors will export without branding until you add one." /></td></tr>}</tbody></table>
       <div className="filters"><label>Preview frame from <select value={prevRec} onChange={(e) => setPrevRec(Number(e.target.value))}>{recs.map((r) => <option key={r.id} value={r.id}>{r.filename}</option>)}</select></label>
         <input style={{ minWidth: 380 }} value={prevText} onChange={(e) => setPrevText(e.target.value)} /></div>
       <div className="filters"><label style={{ flex: 1, display: "flex", alignItems: "center", gap: 8 }}>Scrub
@@ -279,23 +282,24 @@ function Publishing() {
     if (o === "select" && qs.get("state")) api("GET", `/api/admin/publishing/oauth/meta/pending/${qs.get("state")}`).then((d: any) => setPages(d.pages)).catch((e) => setErr(e.message));
     // eslint-disable-next-line
   }, []);
+  const dlg = useDialog();
   const run = async (f: () => Promise<any>, msg?: string) => { setErr(""); setOk(""); try { await f(); if (msg) setOk(msg); load(); } catch (e: any) { setErr(e.message); } };
   const connect = (family: string) => run(async () => { const r = await api<{ url: string }>("POST", `/api/admin/publishing/oauth/${family}/start`); window.location.href = r.url; });
-  if (!st) return <div>{err ? <div className="error">{err}</div> : "Loading…"}</div>;
+  if (!st) return err ? <div className="error" role="alert">{err}</div> : <PageSkel />;
   const cur = (p: any, k: string) => (cfg[p.platform]?.[k] !== undefined ? cfg[p.platform][k] : p.config[k] !== undefined ? p.config[k] : p.defaults[k]);
   const setC = (p: any, k: string, v: any) => setCfg({ ...cfg, [p.platform]: { ...(cfg[p.platform] || {}), [k]: v } });
   const needs = st.publications || {};
   return (
     <div>
-      {err && <div className="error">{err}</div>}{ok && <div className="okbox">{ok}</div>}
+      {err && <div className="error" role="alert">{err}</div>}<OkToast text={ok} />
       <div className="panel">
         <h3>Master switch</h3>
         <label className="checklist"><input type="checkbox" checked={st.enabled} onChange={(e) => run(() => api("PUT", "/api/admin/publishing/global", { enabled: e.target.checked }), e.target.checked ? "Publishing is ON." : "Publishing is OFF: nothing will be sent, queued work waits.")} /> <b>Publishing enabled</b> <span className="muted small">(everything starts OFF; each platform below has its own mode)</span></label>
-        {!st.encryption_key_configured && <div className="error">AIRCAST_TOKEN_ENC_KEY is not set: accounts cannot be connected until it is (see docs/PUBLISHING.md).</div>}
+        {!st.encryption_key_configured && <div className="error" role="alert">AIRCAST_TOKEN_ENC_KEY is not set: accounts cannot be connected until it is (see docs/PUBLISHING.md).</div>}
         <div className="muted small">Needs attention now: {Object.entries(needs).map(([k, v]) => `${k} ${v}`).join(" · ") || "nothing"}.</div>
       </div>
       <h3>Platforms</h3>
-      <table className="grid"><thead><tr><th>Platform</th><th>Mode</th><th>Limits and defaults (editable; rules change, check each platform's current documentation)</th><th></th></tr></thead><tbody>
+      <table className="grid"><thead><tr><th scope="col">Platform</th><th scope="col">Mode</th><th scope="col">Limits and defaults (editable; rules change, check each platform's current documentation)</th><th scope="col"></th></tr></thead><tbody>
         {st.platforms.map((p: any) => (
           <tr key={p.platform}><td><b>{PNAME[p.platform]}</b></td>
             <td><select value={cfg[p.platform]?.__mode ?? p.mode} onChange={(e) => setC(p, "__mode", e.target.value)}><option value="off">off</option><option value="dry_run">dry run (checks only, sends nothing)</option><option value="live">live</option></select></td>
@@ -315,7 +319,7 @@ function Publishing() {
         <button onClick={() => connect("x")} disabled={!st.oauth_clients.x}>Connect X</button>
         <span className="muted small">Redirect URIs to register with each provider: {Object.values(st.redirect_uris).join("  ·  ")}</span>
       </div>
-      <table className="grid"><thead><tr><th>Platform</th><th>Account</th><th>Credentials</th><th>Enabled</th><th></th></tr></thead><tbody>
+      <table className="grid"><thead><tr><th scope="col">Platform</th><th scope="col">Account</th><th scope="col">Credentials</th><th scope="col">Enabled</th><th scope="col"></th></tr></thead><tbody>
         {st.accounts.map((a: any) => (
           <tr key={a.id}><td>{PNAME[a.platform]}</td><td><b>{a.label}</b><div className="muted small">{a.external_name} · id {a.external_id}</div></td>
             <td><span className={`badge ${a.credential_status === "ok" ? "ok" : a.credential_status === "expiring" ? "warn" : "bad"}`}>{a.credential_status}</span>
@@ -323,9 +327,9 @@ function Publishing() {
             <td><input type="checkbox" checked={a.enabled} onChange={(e) => run(() => api("PATCH", `/api/admin/publishing/accounts/${a.id}`, { enabled: e.target.checked }))} style={{ width: "auto" }} /></td>
             <td className="actions">
               <button onClick={() => run(async () => { const r: any = await api("POST", `/api/admin/publishing/accounts/${a.id}/test`); if (!r.ok) throw new Error(r.error); setOk(`Connection OK: ${r.name}`); })}>Test</button>{" "}
-              <button onClick={() => { const t = window.prompt("Paste the new access token (it is stored encrypted and never shown again):"); if (t) run(() => api("PUT", `/api/admin/publishing/accounts/${a.id}/credentials`, { access_token: t }), "Credentials replaced.")}}>Replace token</button>{" "}
-              <button onClick={() => window.confirm(`Remove ${a.label}? Stored credentials are erased. Also revoke the app's access in the platform's own security settings.`) && run(() => api("DELETE", `/api/admin/publishing/accounts/${a.id}`))}>Remove</button></td></tr>))}
-        {!st.accounts.length && <tr><td colSpan={5} className="muted center">No accounts connected.</td></tr>}</tbody></table>
+              <button onClick={async () => { const t = await dlg.prompt({ title: `Replace token for ${a.label}`, label: "New access token", type: "password", body: "It is stored encrypted and never shown again.", required: true, confirmText: "Replace" }); if (t) run(() => api("PUT", `/api/admin/publishing/accounts/${a.id}/credentials`, { access_token: t }), "Credentials replaced."); }}>Replace token</button>{" "}
+              <button onClick={async () => { if (await dlg.confirm({ title: `Remove ${a.label}?`, body: "Stored credentials are erased. Also revoke the app's access in the platform's own security settings.", confirmText: "Remove account", tone: "danger" })) run(() => api("DELETE", `/api/admin/publishing/accounts/${a.id}`)); }}>Remove</button></td></tr>))}
+        {!st.accounts.length && <tr><td colSpan={5}><EmptyState icon="send" title="No accounts connected" hint="Add a YouTube, Facebook, Instagram or X account to start publishing." /></td></tr>}</tbody></table>
       {pages && (
         <div className="panel"><h3>Choose the Facebook Page</h3>
           {pages.map((pg) => <div key={pg.id}><button onClick={() => run(async () => { await api("POST", "/api/admin/publishing/oauth/meta/select", { state: qs.get("state"), page_id: pg.id, connect_instagram: true }); setPages(null); }, "Connected.")}>{pg.name}{pg.instagram ? ` + Instagram @${pg.instagram}` : " (no Instagram account linked)"}</button></div>)}
@@ -355,7 +359,7 @@ function Licence() {
   };
   const pick = (f?: File) => { if (f) f.text().then(setText).catch(() => setErr("Could not read that file")); };
   const copy = (v: string) => navigator.clipboard?.writeText(v).then(() => setOk("Copied."), () => undefined);
-  if (!l) return <div className="muted">{err || "Loading…"}</div>;
+  if (!l) return err ? <div className="muted">{err}</div> : <PageSkel />;
   const bad = l.blocking || l.state === "expired" || l.state === "invalid" || l.state === "unlicensed";
   return (
     <div>
@@ -375,7 +379,7 @@ function Licence() {
         <tr><td>Computer ID</td><td className="mono">{l.hardware_id} <button onClick={() => copy(l.hardware_id || "")}>Copy</button></td></tr>
       </tbody></table>
       <h3>Install or renew a licence</h3>
-      {err && <div className="error">{err}</div>}{ok && <div className="okbox">{ok}</div>}
+      {err && <div className="error" role="alert">{err}</div>}<OkToast text={ok} />
       <div className="panel formgrid">
         <label>Licence file <input type="file" accept=".aircast-licence,.json,.txt" onChange={(e) => pick(e.target.files?.[0])} /></label>
         <label>…or paste its content <textarea rows={5} className="mono" value={text} onChange={(e) => setText(e.target.value)} /></label>

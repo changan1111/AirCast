@@ -50,7 +50,7 @@ export default function Calendar() {
           {Object.entries(PLATFORM_NAME).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
       </PageHead>
-      {err && <div className="error">{err}</div>}
+      {err && <div className="error" role="alert">{err}</div>}
       <div className="btnrow">
         <button onClick={() => shift(-1)}>‹ Previous</button>
         <b style={{ minWidth: 150, textAlign: "center" }}>{month.toLocaleDateString([], { month: "long", year: "numeric" })}</b>
@@ -79,7 +79,7 @@ export default function Calendar() {
           <h3>{new Date(sel + "T00:00:00").toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })}</h3>
           {!chosen.length && <div className="muted">Nothing on this day.</div>}
           {chosen.length > 0 && (
-            <table className="grid"><thead><tr><th>Time</th><th>Where</th><th>Clip</th><th>Status</th></tr></thead><tbody>
+            <table className="grid"><thead><tr><th scope="col">Time</th><th scope="col">Where</th><th scope="col">Clip</th><th scope="col">Status</th></tr></thead><tbody>
               {chosen.map((i) => (
                 <tr key={i.id}>
                   <td className="nw">{hhmm(i.when_at)}</td>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { PageSkel } from "../components/States";
 import { api, fmtDate, fmtNum, hasRole, PLATFORM_NAME } from "../api";
 import { useAuth } from "../auth";
 import PageHead from "../components/PageHead";
@@ -39,8 +40,8 @@ export default function Performance() {
         </select>
         {privileged && <label className="checklist" style={{ margin: 0 }}><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> Only my clips</label>}
       </PageHead>
-      {err && <div className="error">{err}</div>}
-      {!d && !err && <div className="muted">Loading…</div>}
+      {err && <div className="error" role="alert">{err}</div>}
+      {!d && !err && <PageSkel />}
       {d && (
         <>
           <div className="kpis">
@@ -82,7 +83,7 @@ export default function Performance() {
           <div className="panel">
             <h3>Top clips</h3>
             {!d.top.length ? <div className="muted">No numbers yet.</div> : (
-              <table className="grid"><thead><tr><th>Clip</th><th>Where</th><th>Made by</th><th>Posted</th><th>Views</th><th>Likes</th><th>Comments</th><th>Shares</th><th>Engagement</th></tr></thead><tbody>
+              <table className="grid"><thead><tr><th scope="col">Clip</th><th scope="col">Where</th><th scope="col">Made by</th><th scope="col">Posted</th><th scope="col">Views</th><th scope="col">Likes</th><th scope="col">Comments</th><th scope="col">Shares</th><th scope="col">Engagement</th></tr></thead><tbody>
                 {d.top.map((r: any) => (
                   <tr key={r.publication_id}>
                     <td>{r.external_url ? <a href={r.external_url} target="_blank" rel="noreferrer">{r.title}</a> : r.title}</td>
@@ -106,14 +107,14 @@ export default function Performance() {
               <div className="panel">
                 <h3>Editors</h3>
                 {!d.editors.length ? <div className="muted">No clips in this period.</div> : (
-                  <table className="grid"><thead><tr><th>Editor</th><th>Clips made</th><th>Approved</th><th>Published</th><th>Views</th><th>Avg/post</th></tr></thead><tbody>
+                  <table className="grid"><thead><tr><th scope="col">Editor</th><th scope="col">Clips made</th><th scope="col">Approved</th><th scope="col">Published</th><th scope="col">Views</th><th scope="col">Avg/post</th></tr></thead><tbody>
                     {d.editors.map((e: any) => <tr key={e.user_id}><td>{e.name}</td><td>{e.clips_made}</td><td>{e.approved}</td><td>{e.published}</td><td><b>{fmtNum(e.views)}</b></td><td>{fmtNum(e.avg_views)}</td></tr>)}
                   </tbody></table>
                 )}
                 {d.approvers.length > 0 && (
                   <>
                     <h3 style={{ marginTop: 14 }}>Reviewers</h3>
-                    <table className="grid"><thead><tr><th>Reviewer</th><th>Reviewed</th><th>Approved</th><th>Rejected</th><th>Average time to review</th></tr></thead><tbody>
+                    <table className="grid"><thead><tr><th scope="col">Reviewer</th><th scope="col">Reviewed</th><th scope="col">Approved</th><th scope="col">Rejected</th><th scope="col">Average time to review</th></tr></thead><tbody>
                       {d.approvers.map((a: any) => <tr key={a.user_id}><td>{a.name}</td><td>{a.reviewed}</td><td>{a.approved}</td><td>{a.rejected}</td><td>{mins(a.avg_minutes)}</td></tr>)}
                     </tbody></table>
                   </>

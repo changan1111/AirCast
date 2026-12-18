@@ -4,13 +4,14 @@ import { BrowserRouter } from "react-router-dom";
 import App from "./App";
 import { AuthProvider } from "./auth";
 import { TourProvider } from "./components/Tour";
+import { FeedbackProvider } from "./components/Feedback";
 import "./styles.css";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <BrowserRouter>
       <AuthProvider>
-        <TourProvider><App /></TourProvider>
+        <FeedbackProvider><TourProvider><App /></TourProvider></FeedbackProvider>
       </AuthProvider>
     </BrowserRouter>
   </React.StrictMode>

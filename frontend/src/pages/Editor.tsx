@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { OkToast } from "../components/Feedback";
+import { PageSkel } from "../components/States";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, ApiError, BrandingTemplate, Piece, ExportRow, Recording, StackConfig, Timeline } from "../api";
 import LayoutPicker, { Preset } from "../components/LayoutPicker";
@@ -333,8 +335,8 @@ export default function Editor() {
     } finally { setBusy(false); }
   };
 
-  if (err) return <div><Link to="/">‹ Recordings</Link><div className="error">{err}</div></div>;
-  if (!tl || !rec || !chunk) return <div className="muted">Loading…</div>;
+  if (err) return <div><Link to="/">‹ Recordings</Link><div className="error" role="alert">{err}</div></div>;
+  if (!tl || !rec || !chunk) return <PageSkel variant="editor" />;
   const total = tl.end - tl.start;
   const pct = (a: number) => `${((a - tl.start) / total) * 100}%`;
   const proxyReady = chunk.proxy_status === "ready";
@@ -373,7 +375,7 @@ export default function Editor() {
         <span className="muted"> frame {cur - tl.start} of {total}</span>
       </div>
 
-      <div className="timeline" data-tour="timeline" ref={barRef} onPointerDown={(e) => { (e.target as HTMLElement).setPointerCapture?.(e.pointerId); scrub(e); }} onPointerMove={(e) => e.buttons === 1 && scrub(e)}>
+      <div className="timeline" data-tour="timeline" role="slider" tabIndex={0} aria-label="Timeline: arrow keys move one frame" aria-valuemin={0} aria-valuemax={total} aria-valuenow={cur - tl.start} aria-valuetext={tc(cur)} ref={barRef} onPointerDown={(e) => { (e.target as HTMLElement).setPointerCapture?.(e.pointerId); scrub(e); }} onPointerMove={(e) => e.buttons === 1 && scrub(e)}>
         {tl.chunks.slice(1).map((c) => <div key={c.recording_id} className="tick" style={{ left: pct(c.start) }} title="chunk boundary" />)}
         {marksOk && <div className="range" style={{ left: pct(inF!), width: `${((outF! + 1 - inF!) / total) * 100}%` }} />}
         {inF !== null && <div className="mark in" style={{ left: pct(inF) }} />}
@@ -448,19 +450,20 @@ export default function Editor() {
             <div>Length: <b>{marksOk ? fmtDuration(nFrames, fps) : "—"}</b></div>
             {marksOk && involved.length > 1 && <div className="muted small">Spans {involved.length} recordings; they will be joined automatically.</div>}
           </div>
-          {inF !== null && outF !== null && outF < inF && <div className="error">Out is before In.</div>}
+          {inF !== null && outF !== null && outF < inF && <div className="error" role="alert">Out is before In.</div>}
           <button data-tour="pieces" disabled={!marksOk} onClick={addPiece} title="Keep this range and mark another one to join after it">＋ Add as piece</button>
           {all.length > 0 && <div className="pieces">
             <b>Clip = {all.length} piece{all.length > 1 ? "s" : ""}, {fmtDuration(allFrames, fps)}</b>
             {pieces.map((p, i) => <div key={i} className="piece">
               <span><span className="muted small">{i + 1}.</span> {p.filename}<div className="mono small">{p.in_tc} → {p.out_tc} · {p.n_frames} frames</div></span>
-              <span className="actions"><button onClick={() => movePiece(i, -1)} disabled={i === 0}>↑</button><button onClick={() => movePiece(i, 1)} disabled={i === pieces.length - 1}>↓</button><button onClick={() => removePiece(i)}>✕</button></span>
+              <span className="actions"><button aria-label="Move piece up" title="Move up" onClick={() => movePiece(i, -1)} disabled={i === 0}>↑</button><button aria-label="Move piece down" title="Move down" onClick={() => movePiece(i, 1)} disabled={i === pieces.length - 1}>↓</button><button aria-label="Remove piece" title="Remove" onClick={() => removePiece(i)}>✕</button></span>
             </div>)}
             {currentPiece && <div className="piece muted small">{all.length}. current marks (added automatically)</div>}
-            {rates.size > 1 && <div className="error">The pieces have different frame rates. They cannot be joined.</div>}
+            {rates.size > 1 && <div className="error" role="alert">The pieces have different frame rates. They cannot be joined.</div>}
             {pieces.length > 0 && <button onClick={() => setPieces([])}>Clear all pieces</button>}
           </div>}
-          {msg && <div className={msg.ok ? "okbox" : "error"}>{msg.text}</div>}
+          {msg && !msg.ok && <div className="error" role="alert">{msg.text}</div>}
+          <OkToast text={msg?.ok ? msg.text : ""} />
           <button className="primary" data-tour="export-btn" disabled={!canExport || busy} onClick={doExport}>Export clip{all.length > 1 ? ` (${all.length} pieces)` : ""}</button>
           <p className="muted small">The clip is cut from the original recording (not from this preview). You will review the result before anything is published.</p>
         </div>

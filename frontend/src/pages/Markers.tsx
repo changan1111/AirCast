@@ -19,7 +19,7 @@ export default function Markers({ id, currentTc, onUse }: { id: number; currentT
   return (
     <div style={{ marginTop: 8 }}>
       <div className="btnrow"><input value={note} maxLength={200} placeholder="Note for this moment" onChange={(e) => setNote(e.target.value)} /><button onClick={add}>Add marker</button></div>
-      {err && <div className="error">{err}</div>}
+      {err && <div className="error" role="alert">{err}</div>}
       {items.map((m) => (
         <div key={m.id} className="btnrow">
           <span className="mono">{m.tc}</span><span style={{ flex: 1 }}>{m.note} <span className="muted small">{m.by_name}</span></span>

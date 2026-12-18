@@ -2,6 +2,8 @@ import { createContext, ReactNode, useCallback, useContext, useEffect, useLayout
 import { createPortal } from "react-dom";
 import { useLocation } from "react-router-dom";
 import { useAuth } from "../auth";
+import { useDialog } from "./Feedback";
+import Shortcuts from "./Shortcuts";
 import { TOURS, TourStep, tourForPath } from "../tours";
 
 const SEEN = (id: string) => `aircast.tour.seen.${id}`;
@@ -132,7 +134,8 @@ export function TourProvider({ children }: { children: ReactNode }) {
 
 /** "? Help" button for the header. Starts the tour for the page you are on; the menu also replays the app overview. */
 export function HelpButton() {
-  const { start, resetAll } = useTour();
+  const { start, resetAll, active } = useTour();
+  const dlg = useDialog();
   const loc = useLocation();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -142,6 +145,18 @@ export function HelpButton() {
     const h = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
     document.addEventListener("mousedown", h); return () => document.removeEventListener("mousedown", h);
   }, [open]);
+  const showKeys = useCallback(() => { setOpen(false); void dlg.show({ title: "Keyboard shortcuts", body: <Shortcuts /> }); }, [dlg]);
+  // "?" opens the shortcut list from anywhere (not while typing, not during a tour).
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (e.key !== "?" || active || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (t && (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      if (document.querySelector(".dlg")) return;
+      e.preventDefault(); showKeys();
+    };
+    window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h);
+  }, [active, showKeys]);
   const go = (id: string) => { setOpen(false); window.setTimeout(() => start(id), 50); };
   return (
     <div className="helpwrap" ref={ref} data-tour="help">
@@ -150,6 +165,7 @@ export function HelpButton() {
         <div className="helpmenu" role="menu">
           {pageTour && <button role="menuitem" onClick={() => go(pageTour)}>Show me how to use this page</button>}
           <button role="menuitem" onClick={() => go("overview")}>App overview</button>
+          <button role="menuitem" onClick={showKeys}>Keyboard shortcuts <kbd>?</kbd></button>
           <button role="menuitem" onClick={() => { resetAll(); setOpen(false); }} title="Tours will pop up again the first time you open each page">Show first-time tips again</button>
         </div>
       )}

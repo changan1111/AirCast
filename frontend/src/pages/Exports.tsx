@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState } from "react";
+import { EmptyState, SkelRows } from "../components/States";
 import { Link } from "react-router-dom";
 import { api, ExportRow, hasRole, fmtBytes, fmtDate } from "../api";
 import { useAuth } from "../auth";
@@ -31,10 +32,10 @@ export default function Exports() {
   const [total, setTotal] = useState(0);
   const [rows, setRows] = useState<ExportRow[]>([]);
   const [open, setOpen] = useState<number | null>(null);
-  const [err, setErr] = useState("");
+  const [err, setErr] = useState(""), [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
-    const load = () => api<{ total: number; items: ExportRow[] }>("GET", `/api/exports?mine=${mine}&limit=${per}&offset=${page * per}`).then((d) => { setRows(d.items); setTotal(d.total); }).catch((e) => setErr(e.message));
+    const load = () => api<{ total: number; items: ExportRow[] }>("GET", `/api/exports?mine=${mine}&limit=${per}&offset=${page * per}`).then((d) => { setRows(d.items); setTotal(d.total); setLoaded(true); }).catch((e) => setErr(e.message));
     load();
     const iv = setInterval(load, 3000);
     return () => clearInterval(iv);
@@ -51,9 +52,9 @@ export default function Exports() {
         <label><input type="checkbox" checked={mine} onChange={(e) => { setMine(e.target.checked); setPage(0); }} /> Only mine</label>
         <span className="muted">Updates every 3 s. Exports are kept for a limited time; download what you need.</span>
       </div>
-      {err && <div className="error">{err}</div>}
+      {err && <div className="error" role="alert">{err}</div>}
       <table className="grid">
-        <thead><tr><th>#</th><th>Name</th><th>Format</th><th>Range (timecode)</th><th>Length</th><th>By</th><th>Created</th><th>Status</th><th></th></tr></thead>
+        <thead><tr><th scope="col">#</th><th scope="col">Name</th><th scope="col">Format</th><th scope="col">Range (timecode)</th><th scope="col">Length</th><th scope="col">By</th><th scope="col">Created</th><th scope="col">Status</th><th scope="col"></th></tr></thead>
         <tbody>
           {rows.map((e) => (
             <Fragment key={e.id}>
@@ -93,7 +94,8 @@ export default function Exports() {
               )}
             </Fragment>
           ))}
-          {!rows.length && <tr><td colSpan={9} className="muted center">No exports yet. Open a recording, mark In/Out and export.</td></tr>}
+          {!loaded && !err && <SkelRows rows={6} cols={9} />}
+          {loaded && !rows.length && <tr><td colSpan={9}><EmptyState icon="exports" title="No exports yet" hint="Open a recording, mark In and Out, and press Export." action={<Link className="btn" to="/">Go to Recordings</Link>} /></td></tr>}
         </tbody>
       </table>
       <div className="pager">

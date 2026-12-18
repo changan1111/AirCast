@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { OkToast } from "../components/Feedback";
+import { EmptyState } from "../components/States";
 import { Link } from "react-router-dom";
 import { api, hasRole, fmtBytes, fmtDate, LiveDetail, LiveItem, PendingClip, Recording } from "../api";
 import { useAuth } from "../auth";
@@ -40,7 +42,7 @@ function LivePlayer({ id, inTc, outTc, preset, onUse }: { id: number; inTc: stri
   return (
     <div className="box">
       <div className="warnline">Preview only: it runs a few seconds behind the recording and its timecodes are approximate. The clip is made later from the finished file: check it.</div>
-      {err && <div className="error">{err}</div>}
+      {err && <div className="error" role="alert">{err}</div>}
       {seg
         ? <video ref={vref} key={seg.name} src={`/api/live/${id}/seg/${seg.name}`} controls autoPlay playsInline onEnded={ended} style={{ width: "100%", maxHeight: 360, background: "#000" }} />
         : <div className="muted">Waiting for the first part of the preview (usually 15 to 20 seconds after the recording starts).</div>}
@@ -97,7 +99,7 @@ export default function Live() {
       <PageHead title="Live recordings" sub="Clip from a recording that is still being written. ClipCast cuts it from the finished file." />
       <div className="box">ClipCast never cuts from a file that is still being written: on tests, such cuts land on the wrong frames. Give the timecodes now (the Out may be in the future, or
         “until the recording ends”). The clip is made automatically from the <b>finished</b> file, with all the usual frame checks.</div>
-      {err && <div className="error">{err}</div>}{ok && <div className="okbox">{ok}</div>}
+      {err && <div className="error" role="alert">{err}</div>}<OkToast text={ok} />
       <h3>Recording now</h3>
       {!live.length && <div className="muted">No recording is being written right now.</div>}
       {live.map((r) => (
@@ -127,7 +129,7 @@ export default function Live() {
         </div>
       )}
       <h3>Requests</h3>
-      <table className="grid"><thead><tr><th>Recording</th><th>Range</th><th>Status</th><th></th></tr></thead><tbody>
+      <table className="grid"><thead><tr><th scope="col">Recording</th><th scope="col">Range</th><th scope="col">Status</th><th scope="col"></th></tr></thead><tbody>
         {items.map((p) => (
           <tr key={p.id}>
             <td>{p.recording}<div className="muted small">{p.created_by_name}, {fmtDate(p.created_at)}</div></td>
@@ -135,7 +137,7 @@ export default function Live() {
             <td><span className={`badge ${p.state === "created" ? "ok" : p.state === "failed" ? "bad" : p.state === "waiting" ? "warn" : "muted"}`}>{p.state}</span><div className="muted small">{p.message}</div></td>
             <td className="actions">{p.export_id && <Link to={`/exports/${p.export_id}`}>Open export #{p.export_id}</Link>} {p.state === "waiting" && canMake && <button onClick={() => cancel(p.id)}>Cancel</button>}</td>
           </tr>))}
-        {!items.length && <tr><td colSpan={4} className="muted center">No requests yet.</td></tr>}
+        {!items.length && <tr><td colSpan={4}><EmptyState icon="live" title="No requests yet" hint="Fill in the form above. ClipCast will make the clip when the recording is finished." /></td></tr>}
       </tbody></table>
     </div>
   );

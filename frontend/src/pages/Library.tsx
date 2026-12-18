@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { EmptyState, Skel, SkelRows } from "../components/States";
 import { listDrafts } from "../drafts";
 import { useNavigate } from "react-router-dom";
 import { api, fmtBytes, fmtDate, fmtDur, Recording } from "../api";
@@ -16,7 +17,7 @@ export default function Library() {
   const [sort, setSort] = useState<Sort>("date"), [order, setOrder] = useState<"asc" | "desc">("desc");
   const [view, setView] = useState<"list" | "thumb">(() => (localStorage.getItem("aircast.libraryView") as "list" | "thumb") || "list");
   const [data, setData] = useState<{ total: number; items: Recording[] }>({ total: 0, items: [] });
-  const [err, setErr] = useState("");
+  const [err, setErr] = useState(""), [loaded, setLoaded] = useState(false);
   const inProgress = new Set(listDrafts().map((d) => d.id));         // recordings with marks set in the editor, kept in this tab
   const per = view === "thumb" ? 24 : 25;
 
@@ -29,7 +30,7 @@ export default function Library() {
       if (q) p.set("q", q);
       if (from) p.set("date_from", from);
       if (to) p.set("date_to", to);
-      api<{ total: number; items: Recording[] }>("GET", `/api/recordings?${p}`).then((d) => { if (alive) { setData(d); setErr(""); } }).catch((e) => alive && setErr(e.message));
+      api<{ total: number; items: Recording[] }>("GET", `/api/recordings?${p}`).then((d) => { if (alive) { setData(d); setErr(""); setLoaded(true); } }).catch((e) => alive && setErr(e.message));
     };
     const t0 = setTimeout(load, q ? 250 : 0);
     const iv = setInterval(load, 15000);
@@ -46,9 +47,17 @@ export default function Library() {
   const cancelPrefetch = () => window.clearTimeout(hoverT.current);
 
   const sortBtn = (key: Sort, label: string) => (
-    <button className={sort === key ? "active" : ""} onClick={() => { if (sort === key) setOrder(order === "asc" ? "desc" : "asc"); else { setSort(key); setOrder(key === "name" ? "asc" : "desc"); } setPage(0); }}>
+    <button className={sort === key ? "active" : ""} aria-pressed={sort === key} onClick={() => { if (sort === key) setOrder(order === "asc" ? "desc" : "asc"); else { setSort(key); setOrder(key === "name" ? "asc" : "desc"); } setPage(0); }}>
       {label}{sort === key ? (order === "asc" ? " \u25B2" : " \u25BC") : ""}
     </button>
+  );
+
+  const filtered = !!(q || from || to);
+  const clearFilters = () => { setQ(""); setFrom(""); setTo(""); setPage(0); };
+  const empty = (
+    <EmptyState icon="library" title={filtered ? "No recordings match" : "No recordings here yet"}
+      hint={filtered ? "Try a different word or a wider date range." : state === "COMPLETE" ? "Finished recordings will appear here. To see ones that are still recording, choose “Everything” in the box above." : "Nothing has been found yet."}
+      action={filtered ? <button onClick={clearFilters}>Clear filters</button> : undefined} />
   );
 
   return (
@@ -68,15 +77,15 @@ export default function Library() {
         <div className="seg">{sortBtn("name", "Name")}{sortBtn("size", "Size")}{sortBtn("date", "Date")}</div>
         <span style={{ flex: 1 }} />
         <div className="seg">
-          <button className={view === "list" ? "active" : ""} onClick={() => setView("list")}>List</button>
-          <button className={view === "thumb" ? "active" : ""} onClick={() => setView("thumb")}>Thumbnails</button>
+          <button className={view === "list" ? "active" : ""} aria-pressed={view === "list"} onClick={() => setView("list")}>List</button>
+          <button className={view === "thumb" ? "active" : ""} aria-pressed={view === "thumb"} onClick={() => setView("thumb")}>Thumbnails</button>
         </div>
       </div>
-      {err && <div className="error">{err}</div>}
+      {err && <div className="error" role="alert">{err}</div>}
 
       {view === "list" ? (
         <table className="grid">
-          <thead><tr><th>Recording</th><th>Location</th><th>Recorded</th><th>Duration</th><th>Size</th><th>Format</th><th>Start TC</th><th>Status</th><th>Preview</th></tr></thead>
+          <thead><tr><th scope="col">Recording</th><th scope="col">Location</th><th scope="col">Recorded</th><th scope="col">Duration</th><th scope="col">Size</th><th scope="col">Format</th><th scope="col">Start TC</th><th scope="col">Status</th><th scope="col">Preview</th></tr></thead>
           <tbody>
             {data.items.map((r) => (
               <tr key={r.id} className={r.state === "COMPLETE" ? "click" : "dim"} onMouseEnter={() => prefetch(r)} onMouseLeave={cancelPrefetch} onClick={() => r.state === "COMPLETE" && nav(`/rec/${r.id}`)} title={r.state_reasons?.join("; ")}>
@@ -91,7 +100,8 @@ export default function Library() {
                 <td>{r.state === "COMPLETE" ? <span className={`badge ${r.proxy_status === "ready" ? "ok" : r.proxy_status === "failed" ? "bad" : r.proxy_status === "none" ? "muted" : "warn"}`}>{PROXY_LABEL[r.proxy_status] || r.proxy_status}</span> : ""}</td>
               </tr>
             ))}
-            {!data.items.length && <tr><td colSpan={9} className="muted center">No recordings match.</td></tr>}
+            {!loaded && <SkelRows rows={8} cols={9} />}
+            {loaded && !data.items.length && <tr><td colSpan={9}>{empty}</td></tr>}
           </tbody>
         </table>
       ) : (
@@ -109,7 +119,8 @@ export default function Library() {
               </div>
             </div>
           ))}
-          {!data.items.length && <div className="muted center">No recordings match.</div>}
+          {!loaded && Array.from({ length: 8 }, (_, i) => <div key={i} className="thumbcard" aria-hidden="true"><Skel h={150} r={0} /><div className="thumbmeta"><Skel w="70%" /><Skel w="50%" style={{ marginTop: 8 }} /></div></div>)}
+          {loaded && !data.items.length && <div style={{ gridColumn: "1 / -1" }}>{empty}</div>}
         </div>
       )}
 
