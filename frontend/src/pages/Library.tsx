@@ -133,12 +133,19 @@ export default function Library() {
           {r.proxy_status === "ready" && <img src={`/api/recordings/${r.id}/thumbnail`} loading="lazy" alt="" />}
           {ok && <span className="thumbplay" aria-hidden="true"><Icon name="play" /></span>}
           <span className={`thumbbadge ${tone === "ok" ? "" : tone}`}>{LABEL[r.state]}</span>
+          {r.width && r.height && <span className="thumbformat">{r.width}×{r.height}</span>}
           {note && <span className="thumbnote">{note}</span>}
           <span className="thumbdur">{r.state === "UNSTABLE" ? "Recording…" : fmtDur(r.duration_s)}</span>
         </div>
         <div className="thumbmeta">
           <div className="thumbname" title={r.filename}>{r.filename}{inProgress.has(String(r.id)) && <span className="badge warn editing" title="Your marks and settings are kept. Click to continue.">✎ in progress</span>}</div>
           <div className="thumbsub"><span>{r.state === "UNSTABLE" ? "Now" : when(r.recorded_at)}</span><span>{fmtBytes(r.size_bytes)}</span></div>
+          <div className="cardlocation" title={r.full_path || r.rel_path}>
+            <span className="cardlocationpath mono">{r.folder || r.rel_path}</span>
+            <button type="button" className="loccopy cardloccopy" title={`Copy location: ${r.folder || r.full_path || r.rel_path}`} aria-label={`Copy location ${r.folder || r.full_path || r.rel_path}`} onClick={(e) => { e.stopPropagation(); void copyLocation(r); }}>
+              {copiedId === r.id ? "Copied" : "Copy"}
+            </button>
+          </div>
         </div>
       </div>
     );
