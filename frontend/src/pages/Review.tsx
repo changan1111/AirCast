@@ -5,24 +5,12 @@ import { api, ExportRow, fmtDur } from "../api";
 import PageHead from "../components/PageHead";
 import RangeChips, { inRange, Range, whenLabel } from "../components/RangeChips";
 import { fmtOf, PublishModal, ReviewModal } from "../components/ClipModal";
+import ClipCard, { Reason } from "../components/ClipCard";
 
 type RS = "submitted" | "approved" | "rejected";
 const TABS: [RS, string][] = [["submitted", "Waiting for approval"], ["approved", "Approved"], ["rejected", "Rejected"]];
-const tint = (id: number) => { const h = (id * 47) % 360; return `linear-gradient(135deg, hsl(${h} 52% 30%), hsl(${(h + 28) % 360} 58% 13%))`; };
 /** The moment that matters for this tab: when it was sent, or when it was decided. */
 const stamp = (e: ExportRow, s: RS) => (s === "submitted" ? e.submitted_at : e.reviewed_at || e.submitted_at);
-
-/** The reason or note an approver left, shown right on the card or row. */
-function Reason({ e }: { e: ExportRow }) {
-  if (e.review_state !== "approved" && e.review_state !== "rejected") return null;
-  const bad = e.review_state === "rejected";
-  return (
-    <div className={`creason ${bad ? "bad" : "ok"}`}>
-      <b>{bad ? "Rejected" : "Approved"} by {e.reviewed_by_name || "-"}</b>
-      {e.review_note ? <span>“{e.review_note}”</span> : <span className="muted">{bad ? "No reason given" : "No note"}</span>}
-    </div>
-  );
-}
 
 export default function Review() {
   const [tab, setTab] = useState<RS>("submitted");
@@ -42,13 +30,12 @@ export default function Review() {
 
   const rows = data[tab].filter((e) => inRange(stamp(e, tab), range));
   const title = (e: ExportRow) => e.title || e.name || `Export ${e.id}`;
-  const thumb = (e: ExportRow) => e.has_thumbnail ? <img src={`/api/exports/${e.id}/thumbnail?v=${e.metadata_updated_at || ""}`} loading="lazy" alt="" /> : null;
-  const actions = (e: ExportRow, wide?: boolean) => (
-    <div className={`cact${wide ? "" : " inline"}`}>
+  const actions = (e: ExportRow, _wide?: boolean) => (
+    <>
       {tab === "submitted" && <button className="primary" onClick={() => setRev(e)}>Review</button>}
       {tab === "approved" && <button className="primary" onClick={() => setPub(e)}>Publish</button>}
       <Link className="btn" to={`/exports/${e.id}`}>{tab === "rejected" ? "Open" : "Details"}</Link>
-    </div>
+    </>
   );
   const emptyTitle = range !== "all" ? "Nothing in this time range" : tab === "submitted" ? "Nothing is waiting for approval" : "Nothing here";
   const emptyHint = range !== "all" ? "Choose All to see every clip." : tab === "submitted" ? "Clips that editors send for review will show up here." : "Decided clips will show up here.";
@@ -70,22 +57,12 @@ export default function Review() {
       {err && <div className="error" role="alert">{err}</div>}
 
       {view === "cards" ? (
-        <div className="ccards">
+        <div className="thumbgrid">
           {rows.map((e) => (
-            <div key={e.id} className="ccard">
-              <div className={`cthumb${fmtOf(e) === "9:16" ? " v" : ""}`} style={{ background: tint(e.id) }}>
-                {thumb(e)}
-                <span className="cfmt">{fmtOf(e)}</span><span className="thumbdur">{fmtDur(e.duration_s)}</span>
-              </div>
-              <div className="cbody">
-                <div className="ctitle" title={title(e)}>{title(e)}</div>
-                <div className="csub"><span>{tab === "submitted" ? `Sent by ${e.submitted_by_name || "-"}` : `By ${e.submitted_by_name || "-"}`}</span><span>{whenLabel(stamp(e, tab))}</span></div>
-                <Reason e={e} />
-                {actions(e, true)}
-              </div>
-            </div>
+            <ClipCard key={e.id} e={e} badge={tab === "submitted" ? "Waiting" : tab === "approved" ? "Approved" : "Rejected"} tone={tab === "submitted" ? "warn" : tab === "approved" ? "ok" : "bad"}
+              when={whenLabel(stamp(e, tab))} note={<div className="muted small">{tab === "submitted" ? "Sent" : "Submitted"} by {e.submitted_by_name || "-"}</div>} actions={actions(e, true)} />
           ))}
-          {!loaded && !err && Array.from({ length: 4 }, (_, i) => <div key={i} className="ccard" aria-hidden="true"><Skel h={150} r={0} /><div className="cbody"><Skel w="70%" /><Skel w="50%" style={{ marginTop: 8 }} /></div></div>)}
+          {!loaded && !err && Array.from({ length: 4 }, (_, i) => <div key={i} className="thumbcard" aria-hidden="true"><Skel h={150} r={0} /><div className="thumbmeta"><Skel w="70%" /><Skel w="50%" style={{ marginTop: 8 }} /></div></div>)}
         </div>
       ) : (
         <div className="tablewrap">

@@ -1,10 +1,11 @@
 import { Fragment, useEffect, useState } from "react";
-import { EmptyState, SkelRows } from "../components/States";
+import { EmptyState, Skel, SkelRows } from "../components/States";
 import { Link } from "react-router-dom";
 import { api, ExportRow, hasRole, fmtBytes, fmtDate } from "../api";
 import { useAuth } from "../auth";
 import PageHead from "../components/PageHead";
-import RangeChips, { inRange, Range } from "../components/RangeChips";
+import ClipCard from "../components/ClipCard";
+import RangeChips, { inRange, Range, whenLabel } from "../components/RangeChips";
 
 // Present only inside the optional AirCast desktop shell (Electron). Absent in the ordinary browser.
 declare global { interface Window { aircastElectron?: { startDrag: (path: string, iconDataUrl: string) => void } } }
@@ -31,6 +32,8 @@ export default function Exports() {
   const [mine, setMine] = useState(true);
   const [page, setPage] = useState(0);
   const [range, setRange] = useState<Range>("all");
+  const [view, setView] = useState<"cards" | "list">(() => (localStorage.getItem("aircast.exportsView") as "cards" | "list") || "cards");
+  useEffect(() => { try { localStorage.setItem("aircast.exportsView", view); } catch { /* ignore */ } }, [view]);
   const per = range === "all" ? 25 : 200;           // a date range looks through the 200 newest, so nothing is hidden on a second page
   const [total, setTotal] = useState(0);
   const [rows, setRows] = useState<ExportRow[]>([]);
@@ -49,16 +52,47 @@ export default function Exports() {
     try { await api("POST", `/api/exports/${id}/${what}`); setErr(""); } catch (e: any) { setErr(e.message); }
   };
 
+  const cardBadge = (e: ExportRow): [string, "ok" | "warn" | "bad" | "muted"] =>
+    e.state !== "ready" ? [STATE_LABEL[e.state] || e.state, BADGE[e.state] as any]
+      : e.review_state === "approved" ? ["Approved", "ok"] : e.review_state === "rejected" ? ["Rejected", "bad"] : e.review_state === "submitted" ? ["In review", "warn"] : ["Draft", "muted"];
+  const cardActions = (e: ExportRow) => {
+    const can = hasRole(user, "admin") || e.created_by === user?.id;
+    return (
+      <>
+        {e.state === "ready" && <Link className="btn primary" to={`/exports/${e.id}`}>{e.review_state === "draft" || e.review_state === "rejected" ? "Open" : "Review"}</Link>}
+        {e.state === "ready" && <a className="btn" href={`/api/exports/${e.id}/download`}>Download</a>}
+        {(e.state === "queued" || e.state === "running") && can && <button onClick={() => act(e.id, "cancel")}>Cancel</button>}
+        {(e.state === "failed" || e.state === "cancelled") && can && <button onClick={() => act(e.id, "retry")}>Retry</button>}
+        {e.state === "ready" && window.aircastElectron && <button title="Drag this into Final Cut Pro or Finder" draggable onDragStart={(ev) => { ev.preventDefault(); dragToDesktop(e.id); }}>⠿ FCP</button>}
+      </>
+    );
+  };
+
   return (
     <div>
       <PageHead title="Exports" sub="Track, review and download your finished clips." />
       <div className="filters">
         <RangeChips value={range} onChange={(r) => { setRange(r); setPage(0); }} />
         <label><input type="checkbox" checked={mine} onChange={(e) => { setMine(e.target.checked); setPage(0); }} /> Only mine</label>
+        <div className="seg">
+          <button className={view === "cards" ? "active" : ""} aria-pressed={view === "cards"} onClick={() => setView("cards")}>Cards</button>
+          <button className={view === "list" ? "active" : ""} aria-pressed={view === "list"} onClick={() => setView("list")}>List</button>
+        </div>
         <span className="muted small">Updates every 3 s. Exports are kept for a limited time; download what you need.</span>
       </div>
       {err && <div className="error" role="alert">{err}</div>}
-      <table className="grid">
+      {view === "cards" && (
+        <div className="thumbgrid">
+          {shown.map((e) => {
+            const [badge, tone] = cardBadge(e);
+            return <ClipCard key={e.id} e={e} badge={badge} tone={tone} when={whenLabel(e.created_at)} progress={e.state === "running" || e.state === "queued" ? e.progress || 0 : null}
+              note={<>{e.error && <div className="muted small" title={e.error}>{e.error.slice(0, 90)}</div>}<div className="muted small">By {e.created_by_name}</div></>} actions={cardActions(e)} />;
+          })}
+          {!loaded && !err && Array.from({ length: 4 }, (_, i) => <div key={i} className="thumbcard" aria-hidden="true"><Skel h={150} r={0} /><div className="thumbmeta"><Skel w="70%" /><Skel w="50%" style={{ marginTop: 8 }} /></div></div>)}
+        </div>
+      )}
+      {view === "cards" && loaded && !shown.length && <EmptyState icon="exports" title={range === "all" ? "No exports yet" : "No exports in this time range"} hint={range === "all" ? "Open a recording, mark In and Out, and press Export." : "Choose All to see every export."} action={<Link className="btn" to="/">Go to Recordings</Link>} />}
+      {view === "list" && <div className="tablewrap"><table className="grid">
         <thead><tr><th scope="col">#</th><th scope="col">Name</th><th scope="col">Format</th><th scope="col">Range (timecode)</th><th scope="col">Length</th><th scope="col">By</th><th scope="col">Created</th><th scope="col">Status</th><th scope="col"></th></tr></thead>
         <tbody>
           {shown.map((e) => (
@@ -103,7 +137,7 @@ export default function Exports() {
           {!loaded && !err && <SkelRows rows={6} cols={9} />}
           {loaded && !shown.length && <tr><td colSpan={9}><EmptyState icon="exports" title={range === "all" ? "No exports yet" : "No exports in this time range"} hint={range === "all" ? "Open a recording, mark In and Out, and press Export." : "Choose All to see every export."} action={<Link className="btn" to="/">Go to Recordings</Link>} /></td></tr>}
         </tbody>
-      </table>
+      </table></div>}
       {range === "all" && <div className="pager">
         <button disabled={page === 0} onClick={() => setPage(page - 1)}>‹ Prev</button>
         <span className="muted">{total ? `${page * per + 1}–${Math.min((page + 1) * per, total)} of ${total}` : "0"}</span>
