@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { EmptyState, Skel, SkelRows } from "../components/States";
 import { listDrafts } from "../drafts";
 import { useNavigate } from "react-router-dom";
@@ -39,6 +39,8 @@ export default function Library() {
 
   // Start a recording's preview when the pointer rests on its row/card, so it is often ready by the time it is opened.
   const hoverT = useRef<number | undefined>(undefined);
+  const openRec = (r: Recording) => r.state === "COMPLETE" && nav(`/rec/${r.id}`);
+  const onKey = (r: Recording) => (e: React.KeyboardEvent) => { if (e.key === "Enter" || (e.key === " " && e.target === e.currentTarget)) { e.preventDefault(); openRec(r); } };
   const prefetch = (r: Recording) => {
     window.clearTimeout(hoverT.current);
     if (r.state !== "COMPLETE" || r.proxy_status !== "none") return;
@@ -64,17 +66,19 @@ export default function Library() {
     <div>
       <PageHead title="Recordings" sub="Pick a finished recording, mark In and Out, and export a social-ready clip." />
       <div className="filters">
-        <input placeholder="Search recording name… (any word, any order)" value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} />
+        <input placeholder="Search recording name… (any word, any order)" aria-label="Search recordings" type="search" value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} />
         <label>From <input type="date" value={from} onChange={(e) => { setFrom(e.target.value); setPage(0); }} /></label>
         <label>To <input type="date" value={to} onChange={(e) => { setTo(e.target.value); setPage(0); }} /></label>
-        <select value={state} onChange={(e) => { setState(e.target.value); setPage(0); }}>
+        <select aria-label="Which recordings to show" value={state} onChange={(e) => { setState(e.target.value); setPage(0); }}>
           <option value="COMPLETE">Completed recordings only</option>
           <option value="all">Everything (incl. unstable / invalid)</option>
         </select>
+        {filtered && <button onClick={clearFilters}>Clear filters</button>}
       </div>
       <div className="btnrow">
         <span className="muted small">Sort by</span>
         <div className="seg">{sortBtn("name", "Name")}{sortBtn("size", "Size")}{sortBtn("date", "Date")}</div>
+        <span className="muted small" aria-live="polite">{loaded ? `${data.total} recording${data.total === 1 ? "" : "s"}` : ""}</span>
         <span style={{ flex: 1 }} />
         <div className="seg">
           <button className={view === "list" ? "active" : ""} aria-pressed={view === "list"} onClick={() => setView("list")}>List</button>
@@ -88,7 +92,7 @@ export default function Library() {
           <thead><tr><th scope="col">Recording</th><th scope="col">Location</th><th scope="col">Recorded</th><th scope="col">Duration</th><th scope="col">Size</th><th scope="col">Format</th><th scope="col">Start TC</th><th scope="col">Status</th><th scope="col">Preview</th></tr></thead>
           <tbody>
             {data.items.map((r) => (
-              <tr key={r.id} className={r.state === "COMPLETE" ? "click" : "dim"} onMouseEnter={() => prefetch(r)} onMouseLeave={cancelPrefetch} onClick={() => r.state === "COMPLETE" && nav(`/rec/${r.id}`)} title={r.state_reasons?.join("; ")}>
+              <tr key={r.id} className={r.state === "COMPLETE" ? "click" : "dim"} tabIndex={r.state === "COMPLETE" ? 0 : undefined} onKeyDown={onKey(r)} onFocus={() => prefetch(r)} onBlur={cancelPrefetch} onMouseEnter={() => prefetch(r)} onMouseLeave={cancelPrefetch} onClick={() => r.state === "COMPLETE" && nav(`/rec/${r.id}`)} title={r.state_reasons?.join("; ")}>
                 <td>{r.filename}{inProgress.has(String(r.id)) && <span className="badge warn editing" title="Your marks and settings are kept. Click to continue.">✎ in progress</span>}</td>
                 <td className="mono small loc">{r.rel_path}</td>
                 <td className="nw">{fmtDate(r.recorded_at)}</td>
@@ -107,7 +111,7 @@ export default function Library() {
       ) : (
         <div className="thumbgrid">
           {data.items.map((r) => (
-            <div key={r.id} className={`thumbcard ${r.state === "COMPLETE" ? "click" : "dim"}`} onMouseEnter={() => prefetch(r)} onMouseLeave={cancelPrefetch} onClick={() => r.state === "COMPLETE" && nav(`/rec/${r.id}`)} title={r.state_reasons?.join("; ")}>
+            <div key={r.id} className={`thumbcard ${r.state === "COMPLETE" ? "click" : "dim"}`} tabIndex={r.state === "COMPLETE" ? 0 : undefined} role={r.state === "COMPLETE" ? "link" : undefined} onKeyDown={onKey(r)} onMouseEnter={() => prefetch(r)} onMouseLeave={cancelPrefetch} onClick={() => r.state === "COMPLETE" && nav(`/rec/${r.id}`)} title={r.state_reasons?.join("; ")}>
               <div className="thumbimg">
                 {r.proxy_status === "ready" ? <img src={`/api/recordings/${r.id}/thumbnail`} loading="lazy" alt="" /> : <div className="thumbplaceholder">{r.proxy_status === "none" ? "preview on demand" : PROXY_LABEL[r.proxy_status] || r.proxy_status}</div>}
                 <span className={`badge ${BADGE[r.state]} thumbbadge`}>{LABEL[r.state]}</span>

@@ -45,16 +45,16 @@ export default function Calendar() {
   return (
     <div>
       <PageHead title="Calendar" sub="What was posted, and what is waiting for its time. Times are shown in your computer's time zone.">
-        <select value={platform} onChange={(e) => setPlatform(e.target.value)} style={{ width: "auto" }}>
+        <select aria-label="Platform" value={platform} onChange={(e) => setPlatform(e.target.value)} style={{ width: "auto" }}>
           <option value="">All platforms</option>
           {Object.entries(PLATFORM_NAME).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
       </PageHead>
       {err && <div className="error" role="alert">{err}</div>}
       <div className="btnrow">
-        <button onClick={() => shift(-1)}>‹ Previous</button>
-        <b style={{ minWidth: 150, textAlign: "center" }}>{month.toLocaleDateString([], { month: "long", year: "numeric" })}</b>
-        <button onClick={() => shift(1)}>Next ›</button>
+        <button onClick={() => shift(-1)} aria-label="Previous month">‹ Previous</button>
+        <b aria-live="polite" style={{ minWidth: 150, textAlign: "center" }}>{month.toLocaleDateString([], { month: "long", year: "numeric" })}</b>
+        <button onClick={() => shift(1)} aria-label="Next month">Next ›</button>
         <button onClick={() => { const d = new Date(); setMonth(new Date(d.getFullYear(), d.getMonth(), 1)); setSel(dayKey(d)); }}>Today</button>
         <span className="muted small">
           <span className="chip scheduled" style={{ display: "inline-block" }}>scheduled</span> <span className="chip published" style={{ display: "inline-block" }}>published</span> <span className="chip bad" style={{ display: "inline-block" }}>needs attention</span>
@@ -65,7 +65,7 @@ export default function Calendar() {
         {days.map((d) => {
           const k = dayKey(d), list = byDay[k] || [];
           return (
-            <div key={k} className={`day${d.getMonth() !== month.getMonth() ? " other" : ""}${k === today ? " today" : ""}${k === sel ? " sel" : ""}`} onClick={() => setSel(k)}>
+            <div key={k} className={`day${d.getMonth() !== month.getMonth() ? " other" : ""}${k === today ? " today" : ""}${k === sel ? " sel" : ""}`} role="button" tabIndex={0} aria-pressed={k === sel} aria-label={`${d.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })}, ${list.length ? `${list.length} post${list.length > 1 ? "s" : ""}` : "nothing planned"}`} onClick={() => setSel(k)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSel(k); } }}>
               <span className="dn">{d.getDate()}</span>
               {list.slice(0, 3).map((i) => <span key={i.id} className={`chip ${chipClass(i)}`} title={`${i.title} · ${PLATFORM_NAME[i.platform]} · ${i.account_label}`}>{hhmm(i.when_at)} {SHORT[i.platform]} {i.title}</span>)}
               {list.length > 3 && <span className="muted small">+{list.length - 3} more</span>}

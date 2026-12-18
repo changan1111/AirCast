@@ -464,7 +464,8 @@ export default function Editor() {
           </div>}
           {msg && !msg.ok && <div className="error" role="alert">{msg.text}</div>}
           <OkToast text={msg?.ok ? msg.text : ""} />
-          <button className="primary" data-tour="export-btn" disabled={!canExport || busy} onClick={doExport}>Export clip{all.length > 1 ? ` (${all.length} pieces)` : ""}</button>
+          <button className="primary" data-tour="export-btn" disabled={!canExport || busy} aria-busy={busy} aria-describedby="export-why" onClick={doExport}>{busy ? "Starting export…" : `Export clip${all.length > 1 ? ` (${all.length} pieces)` : ""}`}</button>
+          <p id="export-why" className="whynot" role="status">{busy || canExport ? "" : !all.length ? "To enable Export: press I and O (or Set In / Set Out) to mark the part you want." : rates.size > 1 ? "The pieces have different frame rates and cannot be joined." : (all.length <= 1 && notReady.length > 0) ? "The preview is still being prepared. Export unlocks when it is ready." : "Finish the layout settings above to enable Export."}</p>
           <p className="muted small">The clip is cut from the original recording (not from this preview). You will review the result before anything is published.</p>
         </div>
       </div>

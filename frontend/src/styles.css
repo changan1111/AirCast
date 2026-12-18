@@ -12,8 +12,8 @@
   --shadow-sm:0 1px 2px rgba(15,26,51,.06);
   --shadow:0 1px 3px rgba(15,26,51,.06), 0 6px 18px rgba(15,26,51,.06);
   --shadow-lg:0 12px 40px rgba(30,64,175,.14), 0 2px 6px rgba(15,26,51,.06);
-  --header-h:72px;
-  --tour-dim:rgba(15,26,51,.62); --surface:#ffffff; --row-hover:#f8faff; --header-bg:rgba(255,255,255,.92); --seg-hover:rgba(255,255,255,.7); --accent-line:var(--accent-line); --hover-line:#b4c2da; --skel-a:#e8edf6; --skel-b:#f4f7fc;
+  --header-h:64px;
+  --tour-dim:rgba(15,26,51,.62); --surface:#ffffff; --row-hover:#f8faff; --header-bg:rgba(255,255,255,.92); --seg-hover:rgba(255,255,255,.7); --accent-line:#bcd2fb; --hover-line:#b4c2da; --skel-a:#e8edf6; --skel-b:#f4f7fc;
   color-scheme:light;
 }
 * { box-sizing:border-box; }
@@ -28,7 +28,7 @@ h2 { margin:0; font-size:22px; line-height:1.25; letter-spacing:-.01em; } h3 { m
 /* ---------- form controls ---------- */
 input, select, button, .btn, textarea { font:inherit; color:var(--text); }
 input, select, textarea { background:var(--surface); border:1px solid var(--line-strong); border-radius:8px; padding:8px 11px; transition:border-color .15s, box-shadow .15s; }
-input::placeholder, textarea::placeholder { color:#94a3b8; }
+input::placeholder, textarea::placeholder { color:#6b7a90; }
 input:hover, select:hover, textarea:hover { border-color:var(--hover-line); }
 input:focus, select:focus, textarea:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-ring); }
 input:disabled, select:disabled, textarea:disabled { background:var(--panel2); color:var(--muted); cursor:not-allowed; }
@@ -53,7 +53,7 @@ textarea { width:100%; min-height:110px; resize:vertical; }
 .app { min-height:100vh; display:flex; flex-direction:column; }
 .app header { display:flex; align-items:center; gap:22px; height:var(--header-h); padding:0 24px; background:var(--header-bg); backdrop-filter:saturate(1.4) blur(10px); border-bottom:1px solid var(--line); box-shadow:var(--shadow-sm); position:sticky; top:0; z-index:20; }
 .brand { display:flex; align-items:center; flex:none; border-radius:8px; } .brand:hover { text-decoration:none; }
-.brand-logo { height:60px; width:auto; display:block; }
+.brand-logo { height:52px; width:auto; display:block; }
 header nav { display:flex; gap:2px; align-items:center; }
 header nav a { display:inline-flex; align-items:center; gap:8px; padding:8px 14px; border-radius:9px; color:var(--text-2); font-weight:550; transition:background .15s,color .15s; }
 header nav a svg { width:17px; height:17px; flex:none; opacity:.8; }
@@ -350,3 +350,128 @@ html[data-theme="dark"] .timeline .playhead { background:#fff; }
 html[data-theme="dark"] button.primary { background:linear-gradient(180deg,#5a97ff,#3b78f0); border-color:#6a9eff; }
 html[data-theme="dark"] .tour-card .tour-dots span.done { background:#2c4778; }
 html[data-theme="dark"] select { background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238c9bb7' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); }
+
+/* ---------- 1.10.1 UI polish ---------- */
+/* Page content fades in softly when you change page (disabled by the reduced-motion rule above). */
+main > div { animation:pagein .22s ease-out; }
+@keyframes pagein { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
+
+/* Keyboard users: rows and cards that open something show a clear focus ring. */
+.grid tr.click:focus-visible, .thumbcard.click:focus-visible { outline:none; box-shadow:inset 0 0 0 2px var(--accent); background:var(--accent-soft); }
+.thumbcard.click:focus-visible { box-shadow:0 0 0 3px var(--accent-ring); }
+.grid tr.click:hover td:first-child { color:var(--accent-dark); }
+
+/* Numbers line up in tables and counters. */
+.grid td, .kpi .v, .overlay, .pager { font-variant-numeric:tabular-nums; }
+
+/* Editor: the Export panel stays in view while you scroll the settings on wide screens. */
+@media (min-width:1001px) {
+  .stage > .side { position:sticky; top:calc(var(--header-h) + 14px); max-height:calc(100vh - var(--header-h) - 28px); overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+}
+
+/* Primary action in a panel is full width, so it is easy to find and to tap. */
+.side > button.primary { width:100%; padding:10px 14px; margin-top:6px; }
+
+/* Sticky pager so the next/previous page is always reachable on long lists. */
+.pager { position:sticky; bottom:0; z-index:5; padding:10px 0; background:linear-gradient(transparent, var(--bg) 40%); }
+
+/* Calendar: compact on phones (dots instead of text chips, smaller cells). */
+@media (max-width:640px) {
+  .cal .day { min-height:64px; padding:2px; }
+  .cal .day .chip { height:8px; width:8px; padding:0; margin:2px 1px; display:inline-block; border-radius:50%; font-size:0; border-width:0; background:var(--accent); }
+  .cal .day .chip.published { background:var(--ok); } .cal .day .chip.bad { background:var(--bad); } .cal .day .chip.warn { background:var(--warn); } .cal .day .chip.muted { background:var(--muted); }
+  .cal .dow { padding:6px 2px; font-size:10.5px; text-align:center; }
+  .badge::before, .chip::before { font-size:inherit; }
+}
+
+/* Phones and tablets: bigger touch targets, and a hint that the menu scrolls. */
+@media (pointer:coarse) {
+  button, .btn, select, input:not([type=checkbox]):not([type=radio]):not([type=range]) { min-height:44px; }
+  .actions button, .actions .btn, .seg button, .userchip button, .sizes button, .clabel button { min-height:36px; }
+  .timeline { height:64px; }
+  input[type=checkbox], input[type=radio] { width:20px; height:20px; }
+}
+@media (max-width:1180px) {
+  header nav { scroll-snap-type:x proximity; scrollbar-width:none; -webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent); mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent); }
+  header nav::-webkit-scrollbar { display:none; }
+  header nav a { scroll-snap-align:start; }
+}
+
+/* Wide tables scroll sideways inside their own box on small screens and keep a visible edge. */
+@media (max-width:1100px) { table.grid { -webkit-overflow-scrolling:touch; } .grid th { position:static; } }
+
+/* Dark mode details. */
+html[data-theme="dark"] .pager { background:linear-gradient(transparent, var(--bg) 40%); }
+html[data-theme="dark"] .grid tr.click:focus-visible, html[data-theme="dark"] .thumbcard.click:focus-visible { background:var(--accent-soft); }
+
+/* ---------- 1.10.2 design-system pass ---------- */
+/* Extra tokens (spacing and type scale) so new screens stay consistent. */
+:root { --sp-1:4px; --sp-2:8px; --sp-3:12px; --sp-4:16px; --sp-5:24px; --fs-sm:12.5px; --fs-md:14px; --fs-lg:16px; }
+html { scroll-behavior:smooth; scroll-padding-top:calc(var(--header-h) + 12px); }
+@media (prefers-reduced-motion:reduce) { html { scroll-behavior:auto; } }
+h2 { font-size:24px; font-weight:700; letter-spacing:-.015em; }
+.page-head { padding-bottom:14px; border-bottom:1px solid var(--line); margin-bottom:20px; }
+body { font-size:15px; }
+label input:not([type=checkbox]):not([type=radio]):not([type=range]), label select, label textarea { font-size:15px; }
+
+/* Data tables read better a little denser; headings stay quiet. */
+.grid td { font-size:14px; line-height:1.45; }
+.grid tbody tr { transition:background .12s; }
+.grid td:first-child { font-weight:550; }
+
+/* Buttons: a clear hierarchy (primary / default / quiet / danger). */
+button.ghost, .btn.ghost { background:transparent; border-color:transparent; box-shadow:none; color:var(--text-2); }
+button.ghost:hover:not(:disabled), .btn.ghost:hover { background:var(--bg-tint); border-color:transparent; }
+button.danger:not(.primary) { color:var(--bad-text); border-color:var(--bad-line); }
+button.danger:not(.primary):hover:not(:disabled) { background:var(--bad-bg); border-color:var(--bad); color:var(--bad-text); }
+button.primary:disabled { background:var(--line-strong); border-color:var(--line-strong); color:var(--muted); opacity:1; box-shadow:none; }
+html[data-theme="dark"] button.primary:disabled { color:#8c9bb7; background:#273654; border-color:#273654; }
+button[aria-busy="true"]::after { content:""; width:13px; height:13px; border-radius:50%; border:2px solid currentColor; border-right-color:transparent; animation:spin .7s linear infinite; }
+@keyframes spin { to { transform:rotate(360deg); } }
+
+/* Messages: a coloured edge makes them easy to scan. */
+.error, .okbox, .warnbox { border-left-width:4px; }
+.alert { border-left-width:4px; }
+
+/* Sign-in: password show/hide and a roomier card. */
+.pw { position:relative; margin-top:5px; }
+.pw input { margin-top:0 !important; padding-right:68px !important; }
+.pw .reveal { position:absolute; right:5px; top:50%; transform:translateY(-50%); padding:3px 10px; font-size:12px; border-radius:6px; box-shadow:none; background:transparent; border-color:transparent; color:var(--accent-dark); }
+.pw .reveal:hover:not(:disabled) { background:var(--accent-soft); border-color:transparent; }
+.login .card { padding:34px 32px 30px; }
+.login .card label { margin:14px 0; }
+
+/* Editor: timecode readout, transport group, marks and summary. */
+.transport .mono.big { font-size:19px; font-weight:650; padding:3px 12px; border-radius:8px; background:var(--panel2); border:1px solid var(--line); font-variant-numeric:tabular-nums; letter-spacing:.02em; }
+.transport button:not(.primary) { min-width:56px; }
+.marks { padding:12px 14px; background:var(--panel2); border:1px solid var(--line); border-radius:var(--radius); gap:14px 24px; }
+.marks > div { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.summary { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; }
+.summary > div { display:contents; }
+.summary > div.muted, .summary > div.small { display:block; grid-column:1 / -1; }
+.timeline:hover { border-color:var(--accent); }
+.timeline:focus-visible { outline:none; box-shadow:0 0 0 3px var(--accent-ring); border-color:var(--accent); }
+.timeline .mark { width:5px; border-radius:2px; }
+.whynot { margin:6px 0 0; min-height:0; font-size:12.5px; color:var(--warn-text); }
+.whynot:empty { display:none; }
+.side > .muted.small:last-child { margin-bottom:0; }
+
+/* KPI cards get a coloured top edge for faster scanning. */
+.kpi { border-top:3px solid var(--line-strong); }
+.kpi.ok { border-top-color:var(--ok); } .kpi.warn { border-top-color:var(--warn); } .kpi.bad { border-top-color:var(--bad); }
+
+/* Calendar days: obvious hover, keyboard focus. */
+.cal .day { transition:background .12s; }
+.cal .day:hover { background:var(--row-hover); }
+.cal .day:focus-visible { outline:none; box-shadow:inset 0 0 0 2px var(--accent); }
+.cal .day.other:hover { background:var(--panel2); }
+
+/* Dialogs and menus: softer backdrop. */
+.dlg-back { backdrop-filter:blur(2px); }
+.helpmenu button:hover:not(:disabled) { background:var(--bg-tint); }
+
+/* Quieter scrollbars that match the theme. */
+* { scrollbar-width:thin; scrollbar-color:var(--line-strong) transparent; }
+
+/* Print: just the content. */
+@media print { .app header, .app-footer, .toasts, .pager, .skip { display:none !important; } main { padding:0; max-width:none; } .panel, .card, table.grid { box-shadow:none; } }

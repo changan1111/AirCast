@@ -8,6 +8,7 @@ import PageHead from "../components/PageHead";
 // Present only inside the optional ClipCast desktop shell (Electron). Absent in the ordinary browser.
 declare global { interface Window { aircastElectron?: { startDrag: (path: string, iconDataUrl: string) => void } } }
 
+const STATE_LABEL: Record<string, string> = { ready: "Ready", running: "Exporting…", queued: "Waiting in line", failed: "Failed", cancelled: "Cancelled", expired: "Expired" };
 const BADGE: Record<string, string> = { ready: "ok", running: "warn", queued: "warn", failed: "bad", cancelled: "muted", expired: "muted" };
 
 async function dragToDesktop(id: number) {
@@ -68,8 +69,8 @@ export default function Exports() {
                 <td>{e.created_by_name}</td>
                 <td>{fmtDate(e.created_at)}</td>
                 <td>
-                  <span className={`badge ${BADGE[e.state]}`}>{e.state}</span>
-                  {(e.state === "running" || e.state === "queued") && <div className="bar"><div style={{ width: `${Math.round((e.progress || 0) * 100)}%` }} /></div>}
+                  <span className={`badge ${BADGE[e.state]}`}>{STATE_LABEL[e.state] || e.state}</span>
+                  {(e.state === "running" || e.state === "queued") && <div className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((e.progress || 0) * 100)}><div style={{ width: `${Math.round((e.progress || 0) * 100)}%` }} /></div>}
                   {e.error && <div className="muted small" title={e.error}>{e.error.slice(0, 80)}</div>}
                 </td>
                 <td className="actions">

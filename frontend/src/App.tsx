@@ -23,6 +23,7 @@ const initials = (n: string) => (n || "?").split(/\s+/).filter(Boolean).slice(0,
 function Login() {
   const { login } = useAuth();
   const [u, setU] = useState(""), [p, setP] = useState(""), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
+  const [show, setShow] = useState(false), [caps, setCaps] = useState(false);
   const submit = async () => {
     setBusy(true); setErr("");
     try { await login(u, p); } catch (e: any) { setErr(e.message || "login failed"); } finally { setBusy(false); }
@@ -44,9 +45,15 @@ function Login() {
           <h2>Sign in</h2>
           <p className="muted" style={{ margin: "4px 0 12px" }}>Welcome back. Use your ClipCast account.</p>
           <label>Username<input value={u} autoFocus autoComplete="username" onChange={(e) => setU(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submit()} /></label>
-          <label>Password<input type="password" value={p} autoComplete="current-password" onChange={(e) => setP(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submit()} /></label>
+          <label>Password
+            <div className="pw">
+              <input type={show ? "text" : "password"} aria-label="Password" value={p} autoComplete="current-password" onChange={(e) => setP(e.target.value)} onKeyDown={(e) => { setCaps(e.getModifierState?.("CapsLock") ?? false); e.key === "Enter" && submit(); }} onKeyUp={(e) => setCaps(e.getModifierState?.("CapsLock") ?? false)} onBlur={() => setCaps(false)} />
+              <button type="button" className="reveal" aria-pressed={show} onClick={() => setShow(!show)}>{show ? "Hide" : "Show"}</button>
+            </div>
+          </label>
+          {caps && <div className="warnline" role="status">Caps Lock is on.</div>}
           {err && <div className="error" role="alert">{err}</div>}
-          <button className="primary" disabled={busy || !u || !p} onClick={submit}>{busy ? "Signing in…" : "Sign in"}</button>
+          <button className="primary" aria-busy={busy} disabled={busy || !u || !p} onClick={submit}>{busy ? "Signing in…" : "Sign in"}</button>
         </div>
       </div>
     </div>
@@ -65,9 +72,9 @@ function ChangePassword({ onDone }: { onDone: () => void }) {
       <img src="/clipcast-logo.png" alt="ClipCast" className="login-logo" style={{ display: "block" }} />
       <h2>Set a new password</h2>
       <p className="muted">Your administrator requires a new password before you continue (12+ characters, upper and lower case, a digit).</p>
-      <label>Current password<input type="password" value={cur} onChange={(e) => setCur(e.target.value)} /></label>
-      <label>New password<input type="password" value={n1} onChange={(e) => setN1(e.target.value)} /></label>
-      <label>Repeat new password<input type="password" value={n2} onChange={(e) => setN2(e.target.value)} /></label>
+      <label>Current password<input type="password" autoComplete="current-password" value={cur} onChange={(e) => setCur(e.target.value)} /></label>
+      <label>New password<input type="password" autoComplete="new-password" value={n1} onChange={(e) => setN1(e.target.value)} /></label>
+      <label>Repeat new password<input type="password" autoComplete="new-password" value={n2} onChange={(e) => setN2(e.target.value)} onKeyDown={(e) => e.key === "Enter" && go()} /></label>
       {err && <div className="error" role="alert">{err}</div>}
       <button className="primary" onClick={go}>Change password</button>
     </div></div></div>
