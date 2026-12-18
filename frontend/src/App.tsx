@@ -14,6 +14,7 @@ import Monitor from "./pages/Monitor";
 import Performance from "./pages/Performance";
 import Review from "./pages/Review";
 import Icon from "./components/Icons";
+import { HelpButton } from "./components/Tour";
 
 const initials = (n: string) => (n || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
 
@@ -112,17 +113,18 @@ export default function App() {
       <header>
         <Link to="/" className="brand" aria-label="ClipCast home"><img src="/clipcast-logo.png" alt="ClipCast" className="brand-logo" /></Link>
         <nav aria-label="Main">
-          <NavLink to="/" end><Icon name="library" />Recordings</NavLink>
-          {hasRole(user, "admin", "editor") && <NavLink to="/live"><Icon name="live" />Live</NavLink>}
-          <NavLink to="/exports"><Icon name="exports" />Exports</NavLink>
-          {hasRole(user, "admin", "approver") && <NavLink to="/review"><Icon name="review" />Review</NavLink>}
-          <NavLink to="/calendar"><Icon name="calendar" />Calendar</NavLink>
-          <NavLink to="/performance"><Icon name="chart" />Performance</NavLink>
-          {hasRole(user, "admin", "approver") && <NavLink to="/monitor"><Icon name="pulse" />Monitor<MonitorBadge /></NavLink>}
-          {hasRole(user, "admin") && <NavLink to="/admin"><Icon name="admin" />Admin</NavLink>}
+          <NavLink to="/" end data-tour="nav-library"><Icon name="library" />Recordings</NavLink>
+          {hasRole(user, "admin", "editor") && <NavLink to="/live" data-tour="nav-live"><Icon name="live" />Live</NavLink>}
+          <NavLink to="/exports" data-tour="nav-exports"><Icon name="exports" />Exports</NavLink>
+          {hasRole(user, "admin", "approver") && <NavLink to="/review" data-tour="nav-review"><Icon name="review" />Review</NavLink>}
+          <NavLink to="/calendar" data-tour="nav-calendar"><Icon name="calendar" />Calendar</NavLink>
+          <NavLink to="/performance" data-tour="nav-performance"><Icon name="chart" />Performance</NavLink>
+          {hasRole(user, "admin", "approver") && <NavLink to="/monitor" data-tour="nav-monitor"><Icon name="pulse" />Monitor<MonitorBadge /></NavLink>}
+          {hasRole(user, "admin") && <NavLink to="/admin" data-tour="nav-admin"><Icon name="admin" />Admin</NavLink>}
         </nav>
         {resume && <Link to={`/rec/${resume.id}`} className="resume" title="Your marks and settings are kept. Click to go back to this recording.">✎ Continue editing · {resume.filename}</Link>}
         <span className="spacer" />
+        <HelpButton />
         <div className="userchip">
           <span className="avatar" aria-hidden="true">{initials(user.display_name || user.username)}</span>
           <span className="uname">{user.display_name}<span className="urole">{user.roles.join(", ")}</span></span>

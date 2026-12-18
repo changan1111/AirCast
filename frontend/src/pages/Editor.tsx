@@ -340,7 +340,7 @@ export default function Editor() {
   const proxyReady = chunk.proxy_status === "ready";
 
   const videoA = (
-        <div className="videobox" style={{ aspectRatio: String(tl.display_aspect || 16 / 9) }}>
+        <div className="videobox" data-tour="video" style={{ aspectRatio: String(tl.display_aspect || 16 / 9) }}>
           {proxyReady
             ? <video ref={vref} key={`${chunk.recording_id}-${chunk.generation}`} src={`/api/recordings/${chunk.recording_id}/proxy?g=${chunk.generation}`} preload="auto"
                 onLoadedMetadata={onLoadedMeta} onSeeked={drawCrop} onLoadedData={drawCrop} onEnded={onEnded} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onClick={togglePlay} />
@@ -362,7 +362,7 @@ export default function Editor() {
   );
   const controlsA = (
     <>
-      <div className="transport">
+      <div className="transport" data-tour="transport">
         <button onClick={() => seekAbs(cur - Math.round(fv))} title="Back 1 second (Shift+←)">⏪ 1s</button>
         <button onClick={() => seekAbs(cur - 1)} title="Back 1 frame (←)">◀ 1f</button>
         <button className="primary" onClick={togglePlay} title="Play / pause (Space)">{playing ? "❚❚ Pause" : "▶ Play"}</button>
@@ -373,7 +373,7 @@ export default function Editor() {
         <span className="muted"> frame {cur - tl.start} of {total}</span>
       </div>
 
-      <div className="timeline" ref={barRef} onPointerDown={(e) => { (e.target as HTMLElement).setPointerCapture?.(e.pointerId); scrub(e); }} onPointerMove={(e) => e.buttons === 1 && scrub(e)}>
+      <div className="timeline" data-tour="timeline" ref={barRef} onPointerDown={(e) => { (e.target as HTMLElement).setPointerCapture?.(e.pointerId); scrub(e); }} onPointerMove={(e) => e.buttons === 1 && scrub(e)}>
         {tl.chunks.slice(1).map((c) => <div key={c.recording_id} className="tick" style={{ left: pct(c.start) }} title="chunk boundary" />)}
         {marksOk && <div className="range" style={{ left: pct(inF!), width: `${((outF! + 1 - inF!) / total) * 100}%` }} />}
         {inF !== null && <div className="mark in" style={{ left: pct(inF) }} />}
@@ -381,7 +381,7 @@ export default function Editor() {
         <div className="playhead" style={{ left: pct(cur) }} />
       </div>
 
-      <div className="marks">
+      <div className="marks" data-tour="marks">
         <div><button onClick={() => setIn(cur)}>Set In (I)</button> <input className="tc mono" value={tcIn} placeholder="HH:MM:SS:FF" onChange={(e) => setTcIn(e.target.value)} onKeyDown={(e) => e.key === "Enter" && commitTc("in", tcIn)} onBlur={() => tcIn && tcIn !== (inF !== null ? tc(inF) : "") && commitTc("in", tcIn)} /> <button disabled={inF === null} onClick={() => inF !== null && seekAbs(inF)} title="Go to In (Q)">Go</button></div>
         <div><button onClick={() => setOut(cur)}>Set Out (O)</button> <input className="tc mono" value={tcOut} placeholder="HH:MM:SS:FF" onChange={(e) => setTcOut(e.target.value)} onKeyDown={(e) => e.key === "Enter" && commitTc("out", tcOut)} onBlur={() => tcOut && tcOut !== (outF !== null ? tc(outF) : "") && commitTc("out", tcOut)} /> <button disabled={outF === null} onClick={() => outF !== null && seekAbs(outF)} title="Go to Out (W)">Go</button></div>
         <div>Go to timecode <input className="tc mono" value={tcGo} placeholder="HH:MM:SS:FF" onChange={(e) => setTcGo(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { commitTc("go", tcGo); setTcGo(""); } }} /></div>
@@ -412,7 +412,7 @@ export default function Editor() {
               {useB && <ClipBPlayer b={clipB} setB={setClipB} bref={bref} ctl={bctl} />}
             </div>
           : videoA}
-        <div className="side">
+        <div className="side" data-tour="export-panel">
           <h3>Export</h3>
           <div className="btnrow"><button onClick={suggest}>Suggest moments (loud sound)</button><span className="muted small">{hint}</span></div>
           <div className="btnrow" style={{ flexWrap: "wrap" }}>{moments.filter((m) => m.rid === chunk?.recording_id).map((m) => (
@@ -449,7 +449,7 @@ export default function Editor() {
             {marksOk && involved.length > 1 && <div className="muted small">Spans {involved.length} recordings; they will be joined automatically.</div>}
           </div>
           {inF !== null && outF !== null && outF < inF && <div className="error">Out is before In.</div>}
-          <button disabled={!marksOk} onClick={addPiece} title="Keep this range and mark another one to join after it">＋ Add as piece</button>
+          <button data-tour="pieces" disabled={!marksOk} onClick={addPiece} title="Keep this range and mark another one to join after it">＋ Add as piece</button>
           {all.length > 0 && <div className="pieces">
             <b>Clip = {all.length} piece{all.length > 1 ? "s" : ""}, {fmtDuration(allFrames, fps)}</b>
             {pieces.map((p, i) => <div key={i} className="piece">
@@ -461,7 +461,7 @@ export default function Editor() {
             {pieces.length > 0 && <button onClick={() => setPieces([])}>Clear all pieces</button>}
           </div>}
           {msg && <div className={msg.ok ? "okbox" : "error"}>{msg.text}</div>}
-          <button className="primary" disabled={!canExport || busy} onClick={doExport}>Export clip{all.length > 1 ? ` (${all.length} pieces)` : ""}</button>
+          <button className="primary" data-tour="export-btn" disabled={!canExport || busy} onClick={doExport}>Export clip{all.length > 1 ? ` (${all.length} pieces)` : ""}</button>
           <p className="muted small">The clip is cut from the original recording (not from this preview). You will review the result before anything is published.</p>
         </div>
       </div>
