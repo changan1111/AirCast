@@ -159,3 +159,23 @@ def test_home_dashboard_counts_and_scope():
     assert set(a["recordings"]) == {"today", "ready", "recording_now", "latest"}
     assert appr.get("/api/dashboard", params={"day_start": "2026-01-01T00:00:00", "day_end": "2026-01-02T00:00:00"}).status_code == 422     # no time zone
     assert appr.get("/api/dashboard", params={"day_start": "2026-01-01T00:00:00Z", "day_end": "2026-03-02T00:00:00Z"}).status_code == 422  # not a day
+
+
+# ------------------------------------------------------------------------------------------------ deleting drafts
+def test_delete_drafts():
+    ed, other, ap = as_user("ed1"), as_user("ed2"), as_user("appr")
+    d1, d2 = mk_export("ed1"), mk_export("ed1")
+    submitted, running = mk_export("ed1", review="submitted"), mk_export("ed1", state="queued")
+    mk_pub(d2, "cancelled")                                                          # a draft that once had a scheduled post
+    assert other.delete("/api/exports/%d" % d1).status_code == 403                  # somebody else's draft
+    assert ed.delete("/api/exports/%d" % submitted).status_code == 409              # only drafts
+    assert ed.delete("/api/exports/%d" % running).status_code == 409                # cancel it first
+    assert ed.delete("/api/exports/%d" % d1).json() == {"result": "deleted"}
+    assert ed.get("/api/exports/%d" % d1).status_code == 404
+    r = ed.post("/api/exports/drafts/clear", json={"mine": True})
+    assert r.status_code == 200 and r.json()["deleted"] >= 1, r.text
+    with db.conn() as c:
+        assert not c.execute("SELECT 1 FROM exports WHERE id=%s", (d2,)).fetchone()
+        assert c.execute("SELECT 1 FROM exports WHERE id=%s", (submitted,)).fetchone()      # not a draft: kept
+        assert c.execute("SELECT 1 FROM exports WHERE id=%s", (running,)).fetchone()        # still being made: kept
+    assert ap.post("/api/exports/drafts/clear", json={"mine": False}).status_code == 403    # only administrators clear everybody's

@@ -37,7 +37,11 @@ export default function Exports() {
   const status: Lifecycle | "" = urlStatus && urlStatus in LIFECYCLE ? urlStatus : "";
   const setStatus = (s: Lifecycle | "") => { const n = new URLSearchParams(sp); if (s) n.set("status", s); else n.delete("status"); setSp(n, { replace: true }); setPage(0); };
   const [counts, setCounts] = useState<Record<string, number>>({}), [allCount, setAllCount] = useState(0);
-  const [mine, setMine] = useState(true);
+  // "Only mine" is remembered for each person on this computer
+  const mineKey = `aircast.exportsMine.${user?.id ?? "x"}`;
+  const [mine, setMineRaw] = useState(() => { try { const v = localStorage.getItem(mineKey); return v === null ? true : v === "1"; } catch { return true; } });
+  const setMine = (v: boolean) => { setMineRaw(v); try { localStorage.setItem(mineKey, v ? "1" : "0"); } catch { /* ignore */ } };
+  const [note, setNote] = useState("");
   const [page, setPage] = useState(0);
   const [range, setRange] = useState<Range>("all");
   const [view, setView] = useState<"cards" | "list">(() => (localStorage.getItem("aircast.exportsView") as "cards" | "list") || "cards");
@@ -65,6 +69,20 @@ export default function Exports() {
   const canPublish = hasRole(user, "admin", "approver");
   /** The main button says what the person does next: review a clip waiting for approval, publish an approved one, just view a published one. */
   const openLabel = (e: ExportRow) => (e.lifecycle === "in_review" ? (canPublish ? "Review" : "Open") : e.lifecycle === "approved" ? (canPublish ? "Publish" : "Open") : e.lifecycle === "published" ? "View" : "Open");
+  const canDelete = (e: ExportRow) => e.lifecycle === "draft" && e.state === "ready" && (hasRole(user, "admin") || e.created_by === user?.id);
+  const deleteDraft = async (e: ExportRow) => {
+    if (!window.confirm(`Delete the draft “${e.title || e.name || `Export ${e.id}`}”? The clip and its files are removed for good.`)) return;
+    try { await api("DELETE", `/api/exports/${e.id}`); setErr(""); setNote("Draft deleted."); setRows((l) => l.filter((x) => x.id !== e.id)); pingAlerts(); } catch (x: any) { setErr(x.message); }
+  };
+  const clearDrafts = async () => {
+    const all = !mine && hasRole(user, "admin");
+    if (!window.confirm(all ? "Delete ALL finished draft clips of ALL users? This cannot be undone. Clips still being made are kept." : "Delete all your finished draft clips? This cannot be undone. Clips still being made are kept.")) return;
+    try {
+      const r = await api<{ deleted: number; skipped: number }>("POST", "/api/exports/drafts/clear", { mine: !all });
+      setErr(""); setNote(`${r.deleted} draft${r.deleted === 1 ? "" : "s"} deleted.`);
+      setRows((l) => l.filter((x) => !(x.lifecycle === "draft" && x.state === "ready" && (all || x.created_by === user?.id))));
+    } catch (x: any) { setErr(x.message); }
+  };
   const abortScheduled = async (e: ExportRow) => {
     if (!window.confirm(`Abort the ${e.scheduled_count} scheduled post${e.scheduled_count === 1 ? "" : "s"} of this clip? Nothing will be posted.`)) return;
     try { await api("POST", `/api/exports/${e.id}/publications/abort-scheduled`); setErr(""); } catch (x: any) { setErr(x.message); }
@@ -92,6 +110,7 @@ export default function Exports() {
         {e.state === "ready" && <a className="btn" href={`/api/exports/${e.id}/download`}>Download</a>}
         {(e.state === "queued" || e.state === "running") && can && <button onClick={() => act(e.id, "cancel")}>Cancel</button>}
         {e.scheduled_count > 0 && canPublish && <button className="danger" onClick={() => abortScheduled(e)}>Abort scheduled</button>}
+        {canDelete(e) && <button className="danger" onClick={() => deleteDraft(e)}>Delete</button>}
         {(e.state === "failed" || e.state === "cancelled") && can && <button onClick={() => act(e.id, "retry")}>Retry</button>}
         {e.state === "ready" && window.aircastElectron && <button title="Drag this into Final Cut Pro or Finder" draggable onDragStart={(ev) => { ev.preventDefault(); dragToDesktop(e.id); }}>⠿ FCP</button>}
       </>
@@ -114,6 +133,8 @@ export default function Exports() {
         </div>
         <span className="muted small">Updates every 3 s. Exports are kept for a limited time; download what you need.</span>
       </div>
+      {status === "draft" && (counts.draft ?? 0) > 0 && <div style={{ margin: "8px 0" }}><button className="danger" onClick={clearDrafts}>Delete all drafts{!mine && hasRole(user, "admin") ? " (everyone's)" : ""}</button></div>}
+      {note && <div className="okline small" role="status" style={{ margin: "6px 0" }}>{note}</div>}
       {err && <div className="error" role="alert">{err}</div>}
       {rows.length > 0 && rows[0].lifecycle === undefined && <div className="error" role="alert">The AirCast server is older than this screen. Stop AirCast, copy the new backend files, run <code>python -m app.cli migrate</code>, then start it again.</div>}
       {view === "cards" && (
@@ -152,6 +173,7 @@ export default function Exports() {
                     {window.aircastElectron && <button title="Drag this into Final Cut Pro or Finder" draggable onDragStart={(ev) => { ev.preventDefault(); dragToDesktop(e.id); }}>⠿ Drag to FCP</button>}</>}
                   {(e.state === "queued" || e.state === "running") && (hasRole(user, "admin") || e.created_by === user?.id) && <button onClick={() => act(e.id, "cancel")}>Cancel</button>}
                   {e.scheduled_count > 0 && canPublish && <button className="danger" onClick={() => abortScheduled(e)}>Abort scheduled</button>}
+                  {canDelete(e) && <button className="danger" onClick={() => deleteDraft(e)}>Delete</button>}
                   {(e.state === "failed" || e.state === "cancelled") && (hasRole(user, "admin") || e.created_by === user?.id) && <button onClick={() => act(e.id, "retry")}>Retry</button>}
                 </td>
               </tr>

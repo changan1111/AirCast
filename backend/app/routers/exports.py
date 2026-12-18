@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import shutil
 import tempfile
 from fractions import Fraction
 from typing import Optional
@@ -304,6 +305,69 @@ def dismiss_alert(eid: int, request: Request, user=Depends(security.require_edit
         c.execute("UPDATE exports SET alert_ack_at=now() WHERE id=%s", (eid,))
         audit.log(c, "export.alert_dismissed", user=user, target_type="export", target_id=eid, ip=security.client_ip(request))
     return {"result": "dismissed"}
+
+
+def _remove_draft(c, r, user, request):
+    """Delete one finished draft (the row is locked) and its files. Raises 409 when it is not a plain draft."""
+    if r["state"] in ("queued", "running"):
+        raise HTTPException(409, "this clip is still being made: cancel it first")
+    if r["lifecycle"] != "draft" or r["state"] != "ready":
+        raise HTTPException(409, "only drafts can be deleted (this one is %s)" % r["lifecycle"])
+    if c.execute("SELECT 1 FROM publications WHERE export_id=%s AND state <> 'cancelled' LIMIT 1", (r["id"],)).fetchone():
+        raise HTTPException(409, "this clip has posts on record and cannot be deleted")
+    eid = r["id"]
+    c.execute("DELETE FROM publications WHERE export_id=%s", (eid,))                       # only cancelled ones are left
+    c.execute("UPDATE pending_clips SET export_id=NULL WHERE export_id=%s", (eid,))
+    c.execute("UPDATE exports SET superseded_by=NULL WHERE superseded_by=%s", (eid,))
+    c.execute("DELETE FROM exports WHERE id=%s", (eid,))
+    if r["job_id"]:
+        try:
+            with c.transaction():
+                c.execute("DELETE FROM jobs WHERE id=%s", (r["job_id"],))
+        except Exception:
+            pass                                                                            # a finished job row may stay; harmless
+    audit.log(c, "export.deleted", user=user, target_type="export", target_id=eid, ip=security.client_ip(request),
+              detail={"name": r["title"] or r["name"], "created_by": r["created_by"]})
+    s = get_settings()
+    try:
+        if r["output_path"]:
+            os.remove(r["output_path"])
+    except OSError:
+        pass
+    shutil.rmtree(str(s.thumbs_dir / str(eid)), ignore_errors=True)
+
+
+class ClearDraftsIn(BaseModel):
+    mine: bool = True
+
+
+@router.post("/drafts/clear")
+def clear_drafts(body: ClearDraftsIn, request: Request, user=Depends(security.require_editor)):
+    """Delete every finished draft: the person's own, or (administrators, mine=false) everybody's. Clips still being made are kept."""
+    if not body.mine and not security.has_role(user, "admin"):
+        raise HTTPException(403, "only an administrator can delete other people's drafts")
+    n = skipped = 0
+    with db.conn() as c:
+        ids = [x["id"] for x in c.execute("SELECT e.id FROM exports e WHERE e.state='ready' AND " + LIFECYCLE + "='draft'" +
+                                          (" AND e.created_by=%s" if body.mine else "") + " ORDER BY e.id", [user["id"]] if body.mine else []).fetchall()]
+        for eid in ids:
+            try:
+                with c.transaction():
+                    _remove_draft(c, _get(c, eid, lock=True), user, request)
+                n += 1
+            except HTTPException:
+                skipped += 1
+    return {"deleted": n, "skipped": skipped}
+
+
+@router.delete("/{eid}")
+def delete_draft(eid: int, request: Request, user=Depends(security.require_editor)):
+    """Delete a draft clip (the creator or an administrator). Clips that were submitted, approved, rejected or posted are kept."""
+    with db.conn() as c:
+        r = _get(c, eid, lock=True)
+        _owner_or_admin(r, user)
+        _remove_draft(c, r, user, request)
+    return {"result": "deleted"}
 
 
 @router.get("/{eid}")
