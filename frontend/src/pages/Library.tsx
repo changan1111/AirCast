@@ -48,10 +48,39 @@ export default function Library() {
   const [view, setView] = useState<"list" | "thumb">(() => (localStorage.getItem("aircast.libraryView") as "list" | "thumb") || "thumb");
   const [data, setData] = useState<{ total: number; items: Recording[] }>({ total: 0, items: [] });
   const [err, setErr] = useState(""), [loaded, setLoaded] = useState(false);
+  const [copiedId, setCopiedId] = useState<number | null>(null);
+  const copyTimer = useRef<number | undefined>(undefined);
   const inProgress = new Set(listDrafts().map((d) => d.id));         // recordings with marks set in the editor, kept in this tab
   const per = view === "thumb" ? 24 : 25;
 
   useEffect(() => { try { localStorage.setItem("aircast.libraryView", view); } catch { /* ignore */ } }, [view]);
+  useEffect(() => () => window.clearTimeout(copyTimer.current), []);
+
+  const copyLocation = async (r: Recording) => {
+    const location = r.folder || r.full_path || r.rel_path;
+    let copied = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(location);
+        copied = true;
+      }
+    } catch { /* try the fallback below */ }
+    if (!copied) {
+      const ta = document.createElement("textarea");
+      ta.value = location;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      copied = document.execCommand("copy");
+      ta.remove();
+    }
+    if (copied) {
+      window.clearTimeout(copyTimer.current);
+      setCopiedId(r.id);
+      copyTimer.current = window.setTimeout(() => setCopiedId(null), 1600);
+    }
+  };
 
   useEffect(() => {
     let alive = true;
@@ -156,7 +185,12 @@ export default function Library() {
             {data.items.map((r) => (
               <tr key={r.id} className={r.state === "COMPLETE" ? "click" : "dim"} tabIndex={r.state === "COMPLETE" ? 0 : undefined} onKeyDown={onKey(r)} onFocus={() => prefetch(r)} onBlur={cancelPrefetch} onMouseEnter={() => prefetch(r)} onMouseLeave={cancelPrefetch} onClick={() => r.state === "COMPLETE" && nav(`/rec/${r.id}`)} title={r.state_reasons?.join("; ")}>
                 <td>{r.filename}{inProgress.has(String(r.id)) && <span className="badge warn editing" title="Your marks and settings are kept. Click to continue.">✎ in progress</span>}</td>
-                <td className="mono small loc" title={r.full_path || r.rel_path}>{(r.folder || r.rel_path).replace(/([\\/])/g, "$1\u200b")}</td>
+                <td className="mono small loc" title={r.full_path || r.rel_path}>
+                  <span className="locpath">{(r.folder || r.rel_path).replace(/([\\/])/g, "$1\u200b")}</span>
+                  <button type="button" className="loccopy" title={`Copy location: ${r.folder || r.full_path || r.rel_path}`} aria-label={`Copy location ${r.folder || r.full_path || r.rel_path}`} onClick={(e) => { e.stopPropagation(); void copyLocation(r); }} onKeyDown={(e) => e.stopPropagation()}>
+                    {copiedId === r.id ? "Copied" : "Copy"}
+                  </button>
+                </td>
                 <td className="nw">{fmtDate(r.recorded_at)}</td>
                 <td className="nw">{fmtDur(r.duration_s)}</td>
                 <td className="nw">{fmtBytes(r.size_bytes)}</td>
