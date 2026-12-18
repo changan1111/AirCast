@@ -126,8 +126,8 @@ export default function Editor() {
   const askNotify = async () => { try { setNotifyOn((await Notification.requestPermission()) === "granted"); } catch { /* not supported */ } };
   useEffect(() => {
     if (!chunk) return;
-    if (chunk.proxy_status !== "ready") { wasPreparing.current = true; document.title = "⏳ Preparing preview · ClipCast"; return; }
-    document.title = "ClipCast · Video Publishing";
+    if (chunk.proxy_status !== "ready") { wasPreparing.current = true; document.title = "⏳ Preparing preview · AirCast"; return; }
+    document.title = "AirCast · Video Publishing";
     if (!wasPreparing.current) return;
     wasPreparing.current = false;
     setReadyNote(true);
