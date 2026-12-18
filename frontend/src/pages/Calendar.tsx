@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, fmtDate, fmtNum, PLATFORM_NAME } from "../api";
+import { api, ApiError, fmtDate, fmtNum, hasRole, PLATFORM_NAME, toLocalInput } from "../api";
+import { useAuth } from "../auth";
+import { useDialog, useToast } from "../components/Feedback";
 import PageHead from "../components/PageHead";
 
 interface Item {
@@ -17,6 +19,11 @@ const chipClass = (i: Item) => (i.scheduled ? "scheduled" : i.state === "publish
 const DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 export default function Calendar() {
+  const { user } = useAuth();
+  const toast = useToast();
+  const dlg = useDialog();
+  const canMove = hasRole(user, "admin", "approver");          // the same people who can publish can reschedule
+  const [dragId, setDragId] = useState<number | null>(null), [over, setOver] = useState<string | null>(null);
   const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const [platform, setPlatform] = useState("");
   const [items, setItems] = useState<Item[]>([]);
@@ -39,6 +46,42 @@ export default function Calendar() {
   }, [items]);
   const today = dayKey(new Date());
   const shift = (n: number) => setMonth(new Date(month.getFullYear(), month.getMonth() + n, 1));
+  const MIN_LEAD_MS = 60e3;                                           // the server wants a little lead time too and says so if it is not enough
+  const send = async (i: Item, when: Date) => {
+    const before = items;
+    setItems((l) => l.map((x) => (x.id === i.id ? { ...x, scheduled_at: when.toISOString(), when_at: when.toISOString() } : x)));     // move it on screen at once
+    try {
+      await api("POST", `/api/publications/${i.id}/reschedule`, { scheduled_at: when.toISOString() });
+      toast.ok(`Moved to ${fmtDate(when.toISOString())}.`);
+    } catch (e) { setItems(before); toast.bad((e as ApiError).message); }
+    load();
+  };
+  /** Same time of day, another day. If that moment has already passed (dropped on today), ask for a time. */
+  const moveToDay = async (i: Item, day: Date) => {
+    const was = new Date(i.when_at);
+    if (dayKey(was) === dayKey(day)) return;
+    let when = new Date(day.getFullYear(), day.getMonth(), day.getDate(), was.getHours(), was.getMinutes());
+    if (when.getTime() < Date.now() + MIN_LEAD_MS) {
+      const guess = new Date(Date.now() + 3600e3); guess.setMinutes(0, 0, 0);
+      const v = await dlg.prompt({ title: "Pick a time", body: `${day.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })} at ${hhmm(i.when_at)} has already passed.`, label: "New date and time (your computer's time)", type: "datetime-local", initial: toLocalInput(guess), confirmText: "Move", required: true });
+      if (!v) return;
+      when = new Date(v);
+      if (isNaN(when.getTime())) { toast.bad("That date and time was not understood."); return; }
+    }
+    await send(i, when);
+  };
+  const moveWithDialog = async (i: Item) => {
+    const v = await dlg.prompt({ title: "Move this post", label: "New date and time (your computer's time)", type: "datetime-local", initial: toLocalInput(new Date(i.when_at)), confirmText: "Move", required: true });
+    if (!v) return;
+    const d = new Date(v);
+    if (isNaN(d.getTime())) { toast.bad("That date and time was not understood."); return; }
+    await send(i, d);
+  };
+  const abort = async (i: Item) => {
+    if (!(await dlg.confirm({ title: "Abort this scheduled post?", body: `“${i.title}” will NOT be posted to ${PLATFORM_NAME[i.platform]} at ${fmtDate(i.when_at)}.`, confirmText: "Abort post", cancelText: "Keep it", tone: "danger" }))) return;
+    try { await api("POST", `/api/publications/${i.id}/cancel`); toast.ok("Scheduled post aborted."); } catch (e) { toast.bad((e as ApiError).message); }
+    load();
+  };
   const upcoming = items.filter((i) => i.scheduled).slice(0, 8);
   const chosen = byDay[sel] || [];
 
@@ -56,6 +99,7 @@ export default function Calendar() {
         <b aria-live="polite" style={{ minWidth: 150, textAlign: "center" }}>{month.toLocaleDateString([], { month: "long", year: "numeric" })}</b>
         <button onClick={() => shift(1)} aria-label="Next month">Next ›</button>
         <button onClick={() => { const d = new Date(); setMonth(new Date(d.getFullYear(), d.getMonth(), 1)); setSel(dayKey(d)); }}>Today</button>
+        {canMove && <span className="muted small">Drag a scheduled post to another day to reschedule it.</span>}
         <span className="muted small">
           <span className="chip scheduled" style={{ display: "inline-block" }}>scheduled</span> <span className="chip published" style={{ display: "inline-block" }}>published</span> <span className="chip bad" style={{ display: "inline-block" }}>needs attention</span>
         </span>
@@ -65,9 +109,14 @@ export default function Calendar() {
         {days.map((d) => {
           const k = dayKey(d), list = byDay[k] || [];
           return (
-            <div key={k} className={`day${d.getMonth() !== month.getMonth() ? " other" : ""}${k === today ? " today" : ""}${k === sel ? " sel" : ""}`} role="button" tabIndex={0} aria-pressed={k === sel} aria-label={`${d.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })}, ${list.length ? `${list.length} post${list.length > 1 ? "s" : ""}` : "nothing planned"}`} onClick={() => setSel(k)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSel(k); } }}>
+            <div key={k} className={`day${over === k ? " dropping" : ""}${d.getMonth() !== month.getMonth() ? " other" : ""}${k === today ? " today" : ""}${k === sel ? " sel" : ""}`} role="button" tabIndex={0} aria-pressed={k === sel} aria-label={`${d.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })}, ${list.length ? `${list.length} post${list.length > 1 ? "s" : ""}` : "nothing planned"}`} onClick={() => setSel(k)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSel(k); } }}
+              onDragOver={(e) => { if (dragId != null) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; if (over !== k) setOver(k); } }}
+              onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver((o) => (o === k ? null : o)); }}
+              onDrop={(e) => { e.preventDefault(); const i = items.find((x) => x.id === dragId); setOver(null); setDragId(null); if (i) { setSel(k); void moveToDay(i, d); } }}>
               <span className="dn">{d.getDate()}</span>
-              {list.slice(0, 3).map((i) => <span key={i.id} className={`chip ${chipClass(i)}`} title={`${i.title} · ${PLATFORM_NAME[i.platform]} · ${i.account_label}`}>{hhmm(i.when_at)} {SHORT[i.platform]} {i.title}</span>)}
+              {list.slice(0, 3).map((i) => <span key={i.id} className={`chip ${chipClass(i)}${canMove && i.scheduled ? " movable" : ""}${dragId === i.id ? " dragging" : ""}`}
+                draggable={canMove && i.scheduled} onDragStart={(e) => { setDragId(i.id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(i.id)); }} onDragEnd={() => { setDragId(null); setOver(null); }}
+                title={`${i.title} · ${PLATFORM_NAME[i.platform]} · ${i.account_label}${canMove && i.scheduled ? " · drag to another day to reschedule" : ""}`}>{hhmm(i.when_at)} {SHORT[i.platform]} {i.title}</span>)}
               {list.length > 3 && <span className="muted small">+{list.length - 3} more</span>}
             </div>
           );
@@ -88,6 +137,7 @@ export default function Calendar() {
                   <td><span className={`badge ${i.scheduled ? "info" : i.state === "published" ? "ok" : ["failed", "needs_attention"].includes(i.state) ? "bad" : "muted"}`}>{i.scheduled ? "Scheduled" : STATE[i.state]}</span>
                     {i.state === "published" && i.views != null && <div className="muted small">👁 {fmtNum(i.views)}</div>}
                     {i.external_url && <div className="small"><a href={i.external_url} target="_blank" rel="noreferrer">open post</a></div>}
+                    {canMove && i.scheduled && <div><button className="small" onClick={() => moveWithDialog(i)}>Move…</button> <button className="small danger" onClick={() => abort(i)}>Abort</button></div>}
                     {["failed", "needs_attention"].includes(i.state) && i.last_error && <div className="err small">{i.last_error}</div>}</td>
                 </tr>
               ))}
@@ -100,7 +150,7 @@ export default function Calendar() {
           {upcoming.map((i) => (
             <div key={i.id} style={{ margin: "8px 0" }}>
               <b>{fmtDate(i.when_at)}</b> · {PLATFORM_NAME[i.platform]}
-              <div><Link to={`/exports/${i.export_id}`}>{i.title}</Link> <span className="muted small">{i.account_label}</span></div>
+              <div><Link to={`/exports/${i.export_id}`}>{i.title}</Link> <span className="muted small">{i.account_label}</span>{canMove && <> <button className="small danger" onClick={() => abort(i)}>Abort</button></>}</div>
             </div>
           ))}
         </div>

@@ -286,6 +286,23 @@ def cancel_publication(pid: int, request: Request, user=Depends(require_publishe
     return {"result": res}
 
 
+@router.post("/exports/{eid}/publications/abort-scheduled")
+def abort_scheduled(eid: int, request: Request, user=Depends(require_publisher)):
+    """Abort every post of this export that is still waiting for its scheduled time (nothing has started yet)."""
+    n = 0
+    with db.conn() as c:
+        rows = c.execute("SELECT id, job_id FROM publications WHERE export_id=%s AND state='queued' AND scheduled_at IS NOT NULL ORDER BY id FOR UPDATE", (eid,)).fetchall()
+        for p in rows:
+            j = c.execute("SELECT state FROM jobs WHERE id=%s FOR UPDATE", (p["job_id"],)).fetchone()
+            if not j or j["state"] != "queued":
+                continue                                   # it has just started: leave it to the normal Cancel
+            if jobs.cancel(c, p["job_id"]) == "cancelled":
+                c.execute("UPDATE publications SET state='cancelled', finished_at=now(), last_error='scheduled post aborted by user' WHERE id=%s", (p["id"],))
+                audit.log(c, "publication.abort_scheduled", user=user, target_type="publication", target_id=p["id"], ip=security.client_ip(request), detail={"export_id": eid})
+                n += 1
+    return {"aborted": n}
+
+
 class RescheduleIn(BaseModel):
     scheduled_at: datetime
 

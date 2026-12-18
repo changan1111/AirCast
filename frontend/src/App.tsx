@@ -8,6 +8,7 @@ import Calendar from "./pages/Calendar";
 import Editor from "./pages/Editor";
 import ExportDetail from "./pages/ExportDetail";
 import Exports from "./pages/Exports";
+import Home from "./pages/Home";
 import Library from "./pages/Library";
 import Live from "./pages/Live";
 import Monitor from "./pages/Monitor";
@@ -103,6 +104,19 @@ function ReviewBadge() {
   return <span className="pill" title={`${n} waiting for approval`}>{n}</span>;
 }
 
+/** Red number next to "Exports" for the person who made the clips: a clip was sent back, or an export failed. */
+function ExportsBadge() {
+  const [b, setB] = useState<{ count: number; failed: number; rejected: number } | null>(null);
+  useEffect(() => {
+    const load = () => api<{ count: number; failed: number; rejected: number }>("GET", "/api/exports/alerts").then(setB).catch(() => undefined);
+    load(); const iv = setInterval(load, 30000); window.addEventListener("aircast-exports-changed", load);
+    return () => { clearInterval(iv); window.removeEventListener("aircast-exports-changed", load); };
+  }, []);
+  if (!b || !b.count) return null;
+  const why = [b.rejected ? `${b.rejected} rejected` : "", b.failed ? `${b.failed} failed` : ""].filter(Boolean).join(", ");
+  return <span className="pill" title={`Needs you: ${why}`} aria-label={`${b.count} export${b.count > 1 ? "s" : ""} need attention: ${why}`}>{b.count}</span>;
+}
+
 function LicenseBanner({ isAdmin }: { isAdmin: boolean }) {
   const [lic, setLic] = useState<LicenseInfo | null>(null);
   useEffect(() => {
@@ -120,7 +134,7 @@ function LicenseBanner({ isAdmin }: { isAdmin: boolean }) {
   );
 }
 
-const TITLES: [RegExp, string][] = [[/^\/$/, "Recordings"], [/^\/rec\//, "Clip editor"], [/^\/live/, "Live"], [/^\/exports\/[^/]+/, "Export"], [/^\/exports/, "Exports"], [/^\/review/, "Review"], [/^\/calendar/, "Calendar"], [/^\/performance/, "Performance"], [/^\/monitor/, "Monitor"], [/^\/admin/, "Admin"]];
+const TITLES: [RegExp, string][] = [[/^\/$/, "Home"], [/^\/recordings/, "Recordings"], [/^\/rec\//, "Clip editor"], [/^\/live/, "Live"], [/^\/exports\/[^/]+/, "Export"], [/^\/exports/, "Exports"], [/^\/review/, "Review"], [/^\/calendar/, "Calendar"], [/^\/performance/, "Performance"], [/^\/monitor/, "Monitor"], [/^\/admin/, "Admin"]];
 const pageTitle = (path: string) => TITLES.find(([re]) => re.test(path))?.[1] || "";
 
 export default function App() {
@@ -154,10 +168,11 @@ export default function App() {
         {brand}
         <button className="sb-close" aria-label="Close menu" onClick={() => setNavOpen(false)}><Icon name="close" /></button>
         <nav className="sb-nav" aria-label="Main">
-          <NavLink to="/" end data-tour="nav-library" title="Recordings"><Icon name="library" /><span className="nl">Recordings</span></NavLink>
+          <NavLink to="/" end title="Home"><Icon name="home" /><span className="nl">Home</span></NavLink>
+          <NavLink to="/recordings" data-tour="nav-library" title="Recordings"><Icon name="library" /><span className="nl">Recordings</span></NavLink>
           {hasRole(user, "admin", "editor") && <NavLink to="/live" data-tour="nav-live" title="Live"><Icon name="live" /><span className="nl">Live</span></NavLink>}
           <div className="sb-sep" role="separator" />
-          <NavLink to="/exports" data-tour="nav-exports" title="Exports"><Icon name="exports" /><span className="nl">Exports</span></NavLink>
+          <NavLink to="/exports" data-tour="nav-exports" title="Exports"><Icon name="exports" /><span className="nl">Exports</span>{hasRole(user, "admin", "editor") && <ExportsBadge />}</NavLink>
           {hasRole(user, "admin", "approver") && <NavLink to="/review" data-tour="nav-review" title="Review"><Icon name="review" /><span className="nl">Review</span><ReviewBadge /></NavLink>}
           <NavLink to="/calendar" data-tour="nav-calendar" title="Calendar"><Icon name="calendar" /><span className="nl">Calendar</span></NavLink>
           <div className="sb-sep" role="separator" />
@@ -183,7 +198,8 @@ export default function App() {
         <LicenseBanner isAdmin={hasRole(user, "admin")} />
         <main id="main" tabIndex={-1}>
           <Routes>
-            <Route path="/" element={<Library />} />
+            <Route path="/" element={<Home />} />
+            <Route path="/recordings" element={<Library />} />
             <Route path="/rec/:id" element={<Editor />} />
             <Route path="/live" element={<Live />} />
             <Route path="/pending" element={<Navigate to="/live" replace />} />

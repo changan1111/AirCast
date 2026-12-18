@@ -1,5 +1,5 @@
 import { ReactNode } from "react";
-import { ExportRow, fmtBytes, fmtDur } from "../api";
+import { ExportRow, fmtBytes, fmtDur, Tone } from "../api";
 import { fmtOf } from "./ClipModal";
 
 /** A steady colour per clip, shown behind (or instead of) the thumbnail. */
@@ -19,7 +19,7 @@ export function Reason({ e }: { e: ExportRow }) {
 
 /** Same card as the Recordings page (16:9 picture, status pill, length badge, name, date and size), with room for a reason and buttons. */
 export default function ClipCard({ e, badge, tone, when, progress, note, actions }: {
-  e: ExportRow; badge: string; tone: "ok" | "warn" | "bad" | "muted"; when: string; progress?: number | null; note?: ReactNode; actions?: ReactNode;
+  e: ExportRow; badge: string; tone: Tone; when: string; progress?: number | null; note?: ReactNode; actions?: ReactNode;
 }) {
   const name = e.title || e.name || `Export ${e.id}`;
   return (

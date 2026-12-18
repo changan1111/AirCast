@@ -125,6 +125,20 @@ def test_cancel_scheduled_post(fake):
     assert all_pubs(ap, eid)[0]["state"] == "cancelled" and len(fake.x_tweets) == t0
 
 
+def test_abort_all_scheduled_posts_of_an_export(fake):
+    ap = client("appr")
+    eid = approved("T17 abort scheduled")
+    v0, t0 = len(fake.videos), len(fake.x_tweets)
+    assert schedule(ap, eid, "youtube", iso(hours=2)).status_code == 201
+    assert schedule(ap, eid, "x", iso(hours=3)).status_code == 201
+    r = ap.post("/api/exports/%d/publications/abort-scheduled" % eid)
+    assert r.status_code == 200 and r.json() == {"aborted": 2}, r.text
+    drain_jobs()
+    assert {p["state"] for p in all_pubs(ap, eid)} == {"cancelled"} and len(fake.videos) == v0 and len(fake.x_tweets) == t0
+    assert ap.post("/api/exports/%d/publications/abort-scheduled" % eid).json() == {"aborted": 0}              # nothing left to abort
+    assert client("ed1").post("/api/exports/%d/publications/abort-scheduled" % eid).status_code == 403         # editors cannot
+
+
 def test_missed_schedule_is_not_posted_silently(fake):
     ap = client("appr")
     eid = approved("T17 missed schedule")

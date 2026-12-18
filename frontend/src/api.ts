@@ -89,7 +89,27 @@ export interface ExportRow {
   main_start_frame: number; total_frames: number | null; lower_third_text: string | null; branding_template_name: string | null;
   metadata_updated_at: string | null; upload_info?: { aspect_cropped: boolean };
   stack?: StackInfo | null;     // set for stacked two-clip exports (preset is then "vertical")
+  lifecycle: Lifecycle;         // the one status people see: draft -> in review -> approved -> published (or rejected / failed)
+  needs_alert: boolean;         // failed or rejected and not yet dismissed
+  published_count: number; published_platforms: string[]; scheduled_count: number; next_scheduled_at: string | null;
 }
+
+export type Lifecycle = "draft" | "in_review" | "approved" | "published" | "rejected" | "failed" | "cancelled" | "expired";
+export type Tone = "ok" | "warn" | "bad" | "muted" | "info";
+/** Words for every status: `label` on cards and rows, `short` on the filter buttons. */
+export const LIFECYCLE: Record<Lifecycle, { label: string; short: string; tone: Tone }> = {
+  draft: { label: "Draft (preparing)", short: "Draft", tone: "muted" },
+  in_review: { label: "In review (yet to approve)", short: "In review", tone: "warn" },
+  approved: { label: "Approved (yet to publish)", short: "Approved", tone: "info" },
+  published: { label: "Published", short: "Published", tone: "ok" },
+  rejected: { label: "Rejected", short: "Rejected", tone: "bad" },
+  failed: { label: "Failed", short: "Failed", tone: "bad" },
+  cancelled: { label: "Cancelled", short: "Cancelled", tone: "muted" },
+  expired: { label: "Expired", short: "Expired", tone: "muted" },
+};
+export const FILTER_STATUSES: Lifecycle[] = ["draft", "in_review", "approved", "published", "rejected", "failed"];
+
+export interface TextTemplate { id: number; name: string; platform: "any" | "youtube" | "facebook" | "instagram" | "x"; kind: "title" | "description"; body: string; created_by: number | null; created_by_name: string | null; can_edit: boolean }
 
 export const fmtBytes = (n: number) => {
   const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0; let x = n;

@@ -3,6 +3,7 @@ import { OkToast } from "./Feedback";
 import { api, ApiError, hasRole, ExportRow, fmtDate, fmtNum, PLATFORM_NAME, Publication, TargetPlatform, toLocalInput } from "../api";
 import { useAuth } from "../auth";
 import { useDialog } from "./Feedback";
+import TemplatePicker, { addText } from "./TemplatePicker";
 
 const BADGE: Record<string, string> = { published: "ok", dry_run_done: "muted", queued: "warn", running: "warn", waiting: "warn", failed: "bad", cancelled: "muted", needs_attention: "bad" };
 const LABEL: Record<string, string> = { published: "Published", dry_run_done: "Dry run OK (nothing sent)", queued: "Queued", running: "Publishing…", waiting: "Waiting", failed: "Failed", cancelled: "Cancelled", needs_attention: "Needs a person" };
@@ -15,6 +16,7 @@ export default function PublishPanel({ exp, bare }: { exp: ExportRow; bare?: boo
   const [pubs, setPubs] = useState<Publication[]>([]);
   const [sel, setSel] = useState<Record<number, boolean>>({});
   const [privacy, setPrivacy] = useState<Record<number, string>>({});
+  const [custom, setCustom] = useState<Record<number, { open: boolean; title: string; description: string }>>({});   // text written just for one account
   const [check, setCheck] = useState<any>(null);
   const [err, setErr] = useState(""), [ok, setOk] = useState("");
   const [when, setWhen] = useState<"now" | "later">("now");
@@ -22,13 +24,18 @@ export default function PublishPanel({ exp, bare }: { exp: ExportRow; bare?: boo
   const atDate = new Date(at);
   const atOk = !isNaN(atDate.getTime()) && atDate.getTime() > Date.now() + 60e3;       // at least a minute ahead
 
+  useEffect(() => { setCustom({}); }, [exp.title, exp.description]);
   const load = useCallback(() => {
     api<Publication[] | { items: Publication[] }>("GET", `/api/exports/${exp.id}/publications`).then((d: any) => setPubs(d.items)).catch(() => {});
     api("GET", "/api/publishing/targets").then((d: any) => setTargets(d)).catch(() => {});
   }, [exp.id]);
   useEffect(() => { load(); const iv = setInterval(load, 3000); return () => clearInterval(iv); }, [load]);
 
-  const body = () => ({ targets: Object.keys(sel).filter((k) => sel[+k]).map((k) => ({ account_id: +k, ...(privacy[+k] ? { privacy: privacy[+k] } : {}) })), ...(when === "later" && atOk ? { scheduled_at: atDate.toISOString() } : {}) });
+  const text = (id: number) => custom[id] || { open: false, title: exp.title || "", description: exp.description || "" };
+  const setText = (id: number, patch: Partial<{ open: boolean; title: string; description: string }>) => setCustom({ ...custom, [id]: { ...text(id), ...patch } });
+  /** Only what differs from the clip's own title and description is sent as this platform's own text. */
+  const own = (id: number) => { const c = custom[id]; if (!c) return {}; return { ...(c.title !== (exp.title || "") ? { title: c.title } : {}), ...(c.description !== (exp.description || "") ? { description: c.description } : {}) }; };
+  const body = () => ({ targets: Object.keys(sel).filter((k) => sel[+k]).map((k): { account_id: number; privacy?: string; title?: string; description?: string } => ({ account_id: +k, ...(privacy[+k] ? { privacy: privacy[+k] } : {}), ...own(+k) })), ...(when === "later" && atOk ? { scheduled_at: atDate.toISOString() } : {}) });
   const preview = async () => {
     setErr(""); setOk("");
     try { setCheck(await api("POST", `/api/exports/${exp.id}/publish/preview`, body())); } catch (e) { setErr((e as ApiError).message); }
@@ -67,6 +74,16 @@ export default function PublishPanel({ exp, bare }: { exp: ExportRow; bare?: boo
     if (isNaN(d.getTime())) { setErr("That date and time was not understood."); return; }
     act(p, "reschedule", { scheduled_at: d.toISOString() });
   };
+  const abort = async (p: Publication) => {
+    if (!(await dlg.confirm({ title: "Abort this scheduled post?", body: `It will NOT be posted to ${PLATFORM_NAME[p.platform]} at ${p.scheduled_at ? fmtDate(p.scheduled_at) : "its time"}.`, confirmText: "Abort post", cancelText: "Keep it", tone: "danger" }))) return;
+    if (await act(p, "cancel")) setOk("Scheduled post aborted.");
+  };
+  const abortAll = async () => {
+    const n = pubs.filter((p) => p.scheduled).length;
+    if (!(await dlg.confirm({ title: `Abort all ${n} scheduled posts?`, body: "None of them will be posted. Posts that have already started are not affected.", confirmText: "Abort all", cancelText: "Keep them", tone: "danger" }))) return;
+    setErr("");
+    try { const r = await api<{ aborted: number }>("POST", `/api/exports/${exp.id}/publications/abort-scheduled`); setOk(`${r.aborted} scheduled post${r.aborted === 1 ? "" : "s"} aborted.`); load(); } catch (e) { setErr((e as ApiError).message); }
+  };
   const resolve = async (p: Publication) => {
     const a = await dlg.choose({
       title: "What happened to this post?", body: "First check the account on the platform, then choose:", confirmText: "Continue",
@@ -96,7 +113,8 @@ export default function PublishPanel({ exp, bare }: { exp: ExportRow; bare?: boo
               {p.accounts.map((a) => {
                 const blocked = p.mode === "off" || !a.enabled || ["reauth_required", "revoked"].includes(a.credential_status);
                 return (
-                  <label key={a.id} className="checklist" style={{ opacity: blocked ? 0.5 : 1 }}>
+                  <div key={a.id}>
+                  <label className="checklist" style={{ opacity: blocked ? 0.5 : 1 }}>
                     <input type="checkbox" disabled={blocked} checked={!!sel[a.id]} onChange={(e) => setSel({ ...sel, [a.id]: e.target.checked })} />
                     {a.label}{a.external_name ? ` (${a.external_name})` : ""}
                     {a.credential_status !== "ok" && <span className="badge bad" style={{ marginLeft: 6 }}>{a.credential_status === "expiring" ? "token expiring" : "needs reconnecting"}</span>}
@@ -104,6 +122,25 @@ export default function PublishPanel({ exp, bare }: { exp: ExportRow; bare?: boo
                       <select style={{ marginLeft: 8, width: "auto" }} value={privacy[a.id] || a.privacy || "private"} onChange={(e) => setPrivacy({ ...privacy, [a.id]: e.target.value })}>
                         <option value="private">private</option><option value="unlisted">unlisted</option><option value="public">PUBLIC</option></select>)}
                   </label>
+                  {sel[a.id] && (
+                    <div className="platedit">
+                      <button type="button" className="linkbtn" aria-expanded={text(a.id).open} onClick={() => setText(a.id, { open: !text(a.id).open })}>
+                        {text(a.id).open ? "▾" : "▸"} Text for {PLATFORM_NAME[p.platform]}{Object.keys(own(a.id)).length ? " (changed)" : ""}
+                      </button>
+                      {text(a.id).open && (
+                        <div className="platbox">
+                          <label>Title <span className="counter">{[...text(a.id).title].length}</span><input value={text(a.id).title} maxLength={300} onChange={(ev) => setText(a.id, { title: ev.target.value })} /></label>
+                          <TemplatePicker kind="title" platform={p.platform} current={text(a.id).title} onInsert={(t) => setText(a.id, { title: addText(text(a.id).title, t, "title") })} />
+                          <label>Description <span className="counter">{[...text(a.id).description].length}</span><textarea className="tplbody" value={text(a.id).description} maxLength={5000} onChange={(ev) => setText(a.id, { description: ev.target.value })} /></label>
+                          <TemplatePicker kind="description" platform={p.platform} current={text(a.id).description} onInsert={(t) => setText(a.id, { description: addText(text(a.id).description, t, "description") })} />
+                          {p.platform === "x" && <div className="muted small">X uses the title as the post text. The first line of the description is added only if an administrator turned that on.</div>}
+                          <div className="muted small">Only sent to this account. The clip's own title and description stay as they are. Press Check to see exactly what will be sent.</div>
+                          {Object.keys(own(a.id)).length > 0 && <button type="button" onClick={() => { const n = { ...custom }; delete n[a.id]; setCustom(n); }}>Use the clip's text again</button>}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  </div>
                 );
               })}
             </div>
@@ -124,6 +161,7 @@ export default function PublishPanel({ exp, bare }: { exp: ExportRow; bare?: boo
         </div>
       )}
       {!canPublish && exp.review_state === "approved" && <div className="muted small">Only the social media team (approver) or an administrator can publish.</div>}
+      {canPublish && pubs.filter((p) => p.scheduled).length > 1 && <div style={{ margin: "8px 0" }}><button className="danger" onClick={abortAll}>Abort all scheduled posts ({pubs.filter((p) => p.scheduled).length})</button></div>}
       {pubs.length > 0 && (
         <div className="publist">
           {pubs.map((p) => (
@@ -149,7 +187,8 @@ export default function PublishPanel({ exp, bare }: { exp: ExportRow; bare?: boo
                 {canPublish && p.state === "published" && p.mode === "live" && <button onClick={() => act(p, "metrics/refresh").then((done) => { if (done) setOk("The numbers will be read again within a couple of minutes."); })}>Refresh numbers</button>}
                 {canPublish && ["failed"].includes(p.state) && <button onClick={() => act(p, "retry")}>{p.error_class === "missed_schedule" ? "Post now" : "Retry"}</button>}
                 {canPublish && p.state === "waiting" && <button onClick={() => act(p, "retry")}>Retry now</button>}
-                {canPublish && ["queued", "waiting"].includes(p.state) && <button onClick={() => act(p, "cancel")}>Cancel</button>}
+                {canPublish && p.scheduled && <button className="danger" onClick={() => abort(p)}>Abort</button>}
+                {canPublish && !p.scheduled && ["queued", "waiting"].includes(p.state) && <button onClick={() => act(p, "cancel")}>Cancel</button>}
                 {hasRole(user, "admin") && ["needs_attention", "published"].includes(p.state) && <button onClick={() => resolve(p)}>Resolve…</button>}
               </div>
             </div>

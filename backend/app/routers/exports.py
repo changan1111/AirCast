@@ -24,8 +24,25 @@ from ..services_storage import disk_ok, free_gb
 router = APIRouter(prefix="/api/exports", tags=["exports"])
 review_router = APIRouter(prefix="/api/review", tags=["review"])
 
+# One plain status for people, built from the export's own state, the review step and what has been posted:
+#   draft (being prepared) -> in_review (yet to approve) -> approved (yet to publish) -> published;  rejected;  failed / cancelled / expired.
+_LIVE_POST = "pp.export_id=e.id AND pp.state='published' AND pp.mode='live'"
+LIFECYCLE = ("(CASE WHEN e.state IN ('failed','cancelled','expired') THEN e.state WHEN e.state IN ('queued','running') THEN 'draft' "
+             "WHEN e.review_state='submitted' THEN 'in_review' WHEN e.review_state='rejected' THEN 'rejected' "
+             "WHEN e.review_state='approved' THEN (CASE WHEN EXISTS (SELECT 1 FROM publications pp WHERE " + _LIVE_POST + ") THEN 'published' ELSE 'approved' END) "
+             "ELSE 'draft' END)")
+STATUSES = ("draft", "in_review", "approved", "published", "rejected", "failed", "cancelled", "expired")
+# An editor must look at this: the export failed, or the approver sent the clip back. Cleared by Dismiss, by a retry, or by fixing and resubmitting.
+ALERT = ("COALESCE((e.state='failed' AND (e.alert_ack_at IS NULL OR e.alert_ack_at < COALESCE(e.finished_at, e.created_at))) OR "
+         "(e.state='ready' AND e.review_state='rejected' AND (e.alert_ack_at IS NULL OR e.alert_ack_at < COALESCE(e.reviewed_at, e.created_at))), false)")
+
 SELECT = ("SELECT e.*, u.display_name AS created_by_name, j.progress, j.attempts, "
-          "su.display_name AS submitted_by_name, ru.display_name AS reviewed_by_name, bt.name AS branding_template_name "
+          "su.display_name AS submitted_by_name, ru.display_name AS reviewed_by_name, bt.name AS branding_template_name, "
+          + LIFECYCLE + " AS lifecycle, " + ALERT + " AS needs_alert, "
+          "(SELECT count(*) FROM publications pp WHERE " + _LIVE_POST + ") AS published_count, "
+          "COALESCE((SELECT array_agg(DISTINCT pp.platform ORDER BY pp.platform) FROM publications pp WHERE " + _LIVE_POST + "), ARRAY[]::text[]) AS published_platforms, "
+          "(SELECT count(*) FROM publications pp WHERE pp.export_id=e.id AND pp.state='queued' AND pp.scheduled_at > now()) AS scheduled_count, "
+          "(SELECT min(pp.scheduled_at) FROM publications pp WHERE pp.export_id=e.id AND pp.state='queued' AND pp.scheduled_at > now()) AS next_scheduled_at "
           "FROM exports e JOIN users u ON u.id=e.created_by LEFT JOIN jobs j ON j.id=e.job_id "
           "LEFT JOIN users su ON su.id=e.submitted_by LEFT JOIN users ru ON ru.id=e.reviewed_by "
           "LEFT JOIN branding_templates bt ON bt.id=e.branding_template_id ")
@@ -238,8 +255,8 @@ def build_export(c, user, body: ExportIn, ip=None):
 
 
 @router.get("")
-def list_exports(mine: bool = True, state: Optional[str] = None, limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
-                 user=Depends(security.require_user)):
+def list_exports(mine: bool = True, state: Optional[str] = None, status: Optional[str] = Query(None, pattern="^(draft|in_review|approved|published|rejected|failed|cancelled|expired)$"),
+                 limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0), user=Depends(security.require_user)):
     where, args = [], []
     if mine:
         where.append("e.created_by=%s")
@@ -247,11 +264,46 @@ def list_exports(mine: bool = True, state: Optional[str] = None, limit: int = Qu
     if state:
         where.append("e.state=%s")
         args.append(state)
+    if status:
+        where.append(LIFECYCLE + "=%s")
+        args.append(status)
     w = ("WHERE " + " AND ".join(where) + " ") if where else ""
     with db.conn() as c:
         total = c.execute("SELECT count(*) AS n FROM exports e " + w, args).fetchone()["n"]
         rows = c.execute(SELECT + w + "ORDER BY e.id DESC LIMIT %s OFFSET %s", args + [limit, offset]).fetchall()
     return {"total": total, "items": [_row(r) for r in rows]}
+
+
+@router.get("/status-counts")
+def status_counts(mine: bool = True, user=Depends(security.require_user)):
+    """How many exports are in each status (for the buttons on the Exports page)."""
+    where, args = ("WHERE e.created_by=%s ", [user["id"]]) if mine else ("", [])
+    with db.conn() as c:
+        rows = c.execute("SELECT " + LIFECYCLE + " AS s, count(*) AS n FROM exports e " + where + "GROUP BY 1", args).fetchall()
+    counts = {k: 0 for k in STATUSES}
+    for r in rows:
+        counts[r["s"]] = r["n"]
+    return {"total": sum(counts.values()), "counts": counts}
+
+
+@router.get("/alerts")
+def my_alerts(user=Depends(security.require_user)):
+    """The red number on Exports: the person's own clips that were rejected, and their exports that failed."""
+    with db.conn() as c:
+        r = c.execute("SELECT count(*) FILTER (WHERE e.state='failed') AS failed, count(*) FILTER (WHERE e.state='ready') AS rejected "
+                      "FROM exports e WHERE e.created_by=%s AND " + ALERT, (user["id"],)).fetchone()
+    return {"count": r["failed"] + r["rejected"], "failed": r["failed"], "rejected": r["rejected"]}
+
+
+@router.post("/{eid}/ack")
+def dismiss_alert(eid: int, request: Request, user=Depends(security.require_editor)):
+    """Mark a failure or a rejection as seen, so it stops counting in the red number."""
+    with db.conn() as c:
+        r = _get(c, eid)
+        _owner_or_admin(r, user)
+        c.execute("UPDATE exports SET alert_ack_at=now() WHERE id=%s", (eid,))
+        audit.log(c, "export.alert_dismissed", user=user, target_type="export", target_id=eid, ip=security.client_ip(request))
+    return {"result": "dismissed"}
 
 
 @router.get("/{eid}")

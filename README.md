@@ -4,6 +4,15 @@ Browser-based tool for a newsroom editor to pick an **existing** broadcast recor
 
 **Status:** Phases 1-3 code complete and tested on synthetic media and on a FAKE of the four platform APIs (see `acceptance/ACCEPTANCE_REPORT.md`). **Not production-ready**: it still needs the real-media, real-NAS and security steps in `docs/PRODUCTION_READINESS.md`, and its provisional settings must come from your Phase 0 report (`docs/PHASE0_TO_PHASE1.md`).
 
+## 1.11.0-dev
+* **One clear status for every export:** *Draft (preparing)*, *In review (yet to approve)*, *Approved (yet to publish)*, *Published* and *Rejected* (plus *Failed*). *Published* means at least one **live** post went out; a dry run does not count. The Exports page has a button for each status with its count (and `?status=failed` style links work).
+* **Home** is now the first page (`/`): recordings today, clips waiting for review, posts scheduled for today, failures needing attention. Each box links to the right page. **Recordings** moved to `/recordings`.
+* **Red count on Exports** for editors: their own clips that were rejected and their exports that failed. *Dismiss* on a card clears one; retrying, or fixing and resubmitting, clears it by itself.
+* **Published badge** on the Approved tab of Review (with the platforms), and *Yet to publish / Published* buttons there.
+* **Title and description templates:** saved text per platform (hashtags, sign-off lines), added with one click in *Title and description* and in a **Text for this platform** box under each ticked account when publishing. Any language, Tamil included. Anyone can add; the maker or an admin can change or delete.
+* **Calendar:** drag a scheduled post to another day (same time of day); *Move…* does the same with a date picker. Admins and approvers only.
+* Upgrade: copy the files, run the migrations (adds `015_workflow.sql`), rebuild the frontend, restart. New tests: `tests/test_18_workflow.py`.
+
 ## 1.10.0-dev
 * **Several roles per person.** A user can now be admin + editor, approver + editor, and so on (Admin → Users: tick the roles). The command line takes a list: `create-user john admin,editor`. Permissions are the union of the roles. The old single `role` field is still accepted and still shows the person's highest role.
 * **Scheduled publishing.** When publishing an approved clip choose *Schedule for* and a date and time (your computer's time zone). The post goes out by itself at that time. Until then it can be moved (*Reschedule*), sent at once (*Publish now*) or cancelled. If the clip is edited after approval, its scheduled posts are cancelled straight away. If AirCast was not running at the scheduled time, the post is **not** sent late without asking (limit `AIRCAST_SCHEDULE_LATE_GRACE_MIN`, default 60 minutes): it shows as failed with a *Post now* button. A clip with a waiting post is never deleted by the automatic clean-up.

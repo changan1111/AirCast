@@ -335,7 +335,7 @@ export default function Editor() {
     } finally { setBusy(false); }
   };
 
-  if (err) return <div><Link to="/">‹ Recordings</Link><div className="error" role="alert">{err}</div></div>;
+  if (err) return <div><Link to="/recordings">‹ Recordings</Link><div className="error" role="alert">{err}</div></div>;
   if (!tl || !rec || !chunk) return <PageSkel variant="editor" />;
   const total = tl.end - tl.start;
   const pct = (a: number) => `${((a - tl.start) / total) * 100}%`;
@@ -398,7 +398,7 @@ export default function Editor() {
       {restored && (
         <div className="okbox">✎ Your marks and settings from your earlier visit to this recording were restored.{" "}
           <button onClick={startFresh}>Start fresh</button>{" "}<button onClick={() => setRestored(false)}>Keep</button></div>)}
-      <div className="crumbs"><Link to="/">‹ Recordings</Link> / <b>{rec.filename}</b>{tl.chunks.length > 1 && <span className="muted"> · continuous with {tl.chunks.length - 1} neighbouring chunk(s)</span>}</div>
+      <div className="crumbs"><Link to="/recordings">‹ Recordings</Link> / <b>{rec.filename}</b>{tl.chunks.length > 1 && <span className="muted"> · continuous with {tl.chunks.length - 1} neighbouring chunk(s)</span>}</div>
       {tl.warnings.map((w, i) => <div key={i} className="warnbox">⚠ {w.side === "before" ? "Previous" : "Next"} recording is not continuous with this one: {w.message}. Clips cannot cross that point.</div>)}
       {!tl.has_timecode && <div className="warnbox">This recording has no timecode; times shown are relative to the start of the file and chunk continuity cannot be verified.</div>}
       {readyNote && <div className="okbox">✔ Preview is ready. You can now mark In and Out.</div>}

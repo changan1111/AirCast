@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { EmptyState, Skel } from "../components/States";
-import { api, ExportRow, fmtDur } from "../api";
+import { api, ExportRow, fmtDate, fmtDur, PLATFORM_NAME, Tone } from "../api";
 import PageHead from "../components/PageHead";
 import RangeChips, { inRange, Range, whenLabel } from "../components/RangeChips";
 import { fmtOf, PublishModal, ReviewModal } from "../components/ClipModal";
@@ -15,6 +15,7 @@ const stamp = (e: ExportRow, s: RS) => (s === "submitted" ? e.submitted_at : e.r
 export default function Review() {
   const [tab, setTab] = useState<RS>("submitted");
   const [range, setRange] = useState<Range>("all");
+  const [sent, setSent] = useState<"all" | "yet" | "out">("all");            // Approved tab only: everything, still to publish, or already published
   const [view, setView] = useState<"cards" | "list">(() => (localStorage.getItem("aircast.reviewView") as "cards" | "list") || "cards");
   const [data, setData] = useState<Record<RS, ExportRow[]>>({ submitted: [], approved: [], rejected: [] });
   const [err, setErr] = useState(""), [loaded, setLoaded] = useState(false);
@@ -28,12 +29,18 @@ export default function Review() {
   }, []);
   useEffect(() => { load(); const iv = setInterval(load, 5000); return () => clearInterval(iv); }, [load]);
 
-  const rows = data[tab].filter((e) => inRange(stamp(e, tab), range));
+  const rows = data[tab].filter((e) => inRange(stamp(e, tab), range) && (tab !== "approved" || sent === "all" || (sent === "out") === e.published_count > 0));
+  const outCount = data.approved.filter((e) => e.published_count > 0).length;
+  /** Approved clips show whether they already went out. */
+  const badgeOf = (e: ExportRow): [string, Tone] => tab === "submitted" ? ["In review (yet to approve)", "warn"] : tab === "rejected" ? ["Rejected", "bad"]
+    : e.published_count > 0 ? ["Published", "ok"] : ["Approved (yet to publish)", "info"];
+  const goneOut = (e: ExportRow) => tab === "approved" && e.published_count > 0 && <div className="small okline">Posted to {e.published_platforms.map((p) => PLATFORM_NAME[p] || p).join(", ")}</div>;
+  const comingUp = (e: ExportRow) => tab === "approved" && e.scheduled_count > 0 && e.next_scheduled_at && <div className="small">Scheduled · next {fmtDate(e.next_scheduled_at)}</div>;
   const title = (e: ExportRow) => e.title || e.name || `Export ${e.id}`;
   const actions = (e: ExportRow, _wide?: boolean) => (
     <>
       {tab === "submitted" && <button className="primary" onClick={() => setRev(e)}>Review</button>}
-      {tab === "approved" && <button className="primary" onClick={() => setPub(e)}>Publish</button>}
+      {tab === "approved" && <button className={e.published_count > 0 ? "" : "primary"} onClick={() => setPub(e)}>{e.published_count > 0 ? "Publish again" : "Publish"}</button>}
       <Link className="btn" to={`/exports/${e.id}`}>{tab === "rejected" ? "Open" : "Details"}</Link>
     </>
   );
@@ -48,6 +55,13 @@ export default function Review() {
       </div>
       <div className="filters lib">
         <RangeChips value={range} onChange={setRange} />
+        {tab === "approved" && (
+          <div className="fchips" role="group" aria-label="Published or not">
+            <button className={`fchip${sent === "all" ? " on" : ""}`} aria-pressed={sent === "all"} onClick={() => setSent("all")}>Both</button>
+            <button className={`fchip${sent === "yet" ? " on" : ""}`} aria-pressed={sent === "yet"} onClick={() => setSent("yet")}>Yet to publish <span className="fcount">{data.approved.length - outCount}</span></button>
+            <button className={`fchip${sent === "out" ? " on" : ""}`} aria-pressed={sent === "out"} onClick={() => setSent("out")}>Published <span className="fcount">{outCount}</span></button>
+          </div>
+        )}
         <span style={{ flex: 1 }} />
         <div className="seg">
           <button className={view === "cards" ? "active" : ""} aria-pressed={view === "cards"} onClick={() => setView("cards")}>Cards</button>
@@ -59,8 +73,8 @@ export default function Review() {
       {view === "cards" ? (
         <div className="thumbgrid">
           {rows.map((e) => (
-            <ClipCard key={e.id} e={e} badge={tab === "submitted" ? "Waiting" : tab === "approved" ? "Approved" : "Rejected"} tone={tab === "submitted" ? "warn" : tab === "approved" ? "ok" : "bad"}
-              when={whenLabel(stamp(e, tab))} note={<div className="muted small">{tab === "submitted" ? "Sent" : "Submitted"} by {e.submitted_by_name || "-"}</div>} actions={actions(e, true)} />
+            <ClipCard key={e.id} e={e} badge={badgeOf(e)[0]} tone={badgeOf(e)[1]}
+              when={whenLabel(stamp(e, tab))} note={<><div className="muted small">{tab === "submitted" ? "Sent" : "Submitted"} by {e.submitted_by_name || "-"}</div>{goneOut(e)}{comingUp(e)}</>} actions={actions(e, true)} />
           ))}
           {!loaded && !err && Array.from({ length: 4 }, (_, i) => <div key={i} className="thumbcard" aria-hidden="true"><Skel h={150} r={0} /><div className="thumbmeta"><Skel w="70%" /><Skel w="50%" style={{ marginTop: 8 }} /></div></div>)}
         </div>
@@ -71,10 +85,10 @@ export default function Review() {
             <tbody>
               {rows.map((e) => (
                 <tr key={e.id}>
-                  <td><span className="rthumb">{e.has_thumbnail && <img className="mini" src={`/api/exports/${e.id}/thumbnail?v=${e.metadata_updated_at || ""}`} alt="" />}</span><b>{title(e)}</b></td>
+                  <td><span className="rthumb">{e.has_thumbnail && <img className="mini" src={`/api/exports/${e.id}/thumbnail?v=${e.metadata_updated_at || ""}`} alt="" />}</span><b>{title(e)}</b>{tab === "approved" && <div><span className={`badge ${badgeOf(e)[1]}`}>{badgeOf(e)[0]}</span></div>}{goneOut(e)}{comingUp(e)}</td>
                   <td>{fmtOf(e)}</td><td>{fmtDur(e.duration_s)}</td><td>{e.submitted_by_name}</td><td className="nw">{whenLabel(stamp(e, tab))}</td>
                   {tab !== "submitted" && <td style={{ minWidth: 200 }}><Reason e={e} /></td>}
-                  <td className="actions">{tab === "submitted" && <button className="primary" onClick={() => setRev(e)}>Review</button>}{tab === "approved" && <button className="primary" onClick={() => setPub(e)}>Publish</button>} <Link className="btn" to={`/exports/${e.id}`}>{tab === "rejected" ? "Open" : "Details"}</Link></td>
+                  <td className="actions">{tab === "submitted" && <button className="primary" onClick={() => setRev(e)}>Review</button>}{tab === "approved" && <button className={e.published_count > 0 ? "" : "primary"} onClick={() => setPub(e)}>{e.published_count > 0 ? "Publish again" : "Publish"}</button>} <Link className="btn" to={`/exports/${e.id}`}>{tab === "rejected" ? "Open" : "Details"}</Link></td>
                 </tr>
               ))}
             </tbody>

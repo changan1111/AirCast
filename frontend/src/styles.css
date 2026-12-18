@@ -611,3 +611,57 @@ html[data-theme="dark"] .hero-logo, html[data-theme="dark"] .login-logo { mix-bl
 .thumbcard .cact > * { padding:9px 12px; font-size:14px; }
 .thumbcard .cact .btn.primary { background:linear-gradient(180deg,#3b78f0,var(--accent)); border-color:var(--accent-hover); color:#fff; }
 .thumbcard .bar { margin-top:2px; }
+
+/* ---------- 1.11: statuses, home dashboard, templates, calendar drag ---------- */
+.thumbbadge.info { background:#e0ebff; color:#1e40af; }
+.thumbbadge.info::before { content:none; }
+html[data-theme="dark"] .thumbbadge.info { background:#1b2f57; color:#9dbdff; }
+.badge.info::before { content:"●"; margin-right:5px; font-size:9px; }
+
+.statusbar { margin:0 0 12px; }
+.fcount { display:inline-block; min-width:20px; margin-left:6px; padding:0 6px; border-radius:999px; background:var(--bg-tint); color:var(--text-2); font-size:12px; line-height:19px; text-align:center; font-weight:700; }
+.fchip.on .fcount { background:var(--accent); color:#fff; }
+.okline { color:var(--ok-text); font-weight:600; }
+.badtext { color:var(--bad-text); font-weight:600; }
+.alertline { display:flex; align-items:center; gap:8px; justify-content:space-between; margin-top:6px; padding:6px 8px; border-radius:8px; background:var(--bad-bg); border:1px solid var(--bad-line); color:var(--bad-text); font-size:12.5px; font-weight:600; }
+.alertline button { padding:3px 10px; font-size:12.5px; }
+
+/* Home */
+.homegrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:16px; }
+.hometile { background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:0; box-shadow:var(--shadow-sm); display:flex; flex-direction:column; min-width:0; overflow:hidden; }
+.hometile.warn { border-color:var(--warn-line); } .hometile.bad { border-color:var(--bad-line); }
+.tile-main { display:grid; grid-template-columns:auto 1fr; grid-template-areas:"ico num" "label label" "sub sub"; align-items:center; column-gap:12px; padding:16px 18px 12px; color:var(--text); text-decoration:none; }
+.tile-main:hover { background:var(--row-hover); text-decoration:none; }
+.tile-main:focus-visible { outline:none; box-shadow:inset 0 0 0 2px var(--accent); }
+.tile-ico { grid-area:ico; width:40px; height:40px; border-radius:12px; display:grid; place-items:center; background:var(--accent-soft); color:var(--accent); }
+.hometile.warn .tile-ico { background:var(--warn-bg); color:var(--warn-text); } .hometile.bad .tile-ico { background:var(--bad-bg); color:var(--bad-text); }
+.tile-ico svg { width:22px; height:22px; }
+.tile-num { grid-area:num; font-size:38px; font-weight:750; line-height:1.1; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
+.hometile.warn .tile-num { color:var(--warn-text); } .hometile.bad .tile-num { color:var(--bad-text); }
+.tile-label { grid-area:label; margin-top:8px; font-weight:650; }
+.tile-sub { grid-area:sub; color:var(--muted); font-size:13px; }
+.tile-list { list-style:none; margin:0; padding:4px 18px 14px; border-top:1px solid var(--line); font-size:13.5px; }
+.tile-list:empty { display:none; }
+.tile-list li { padding:7px 0; border-bottom:1px solid var(--line); overflow:hidden; text-overflow:ellipsis; }
+.tile-list li:last-child { border-bottom:0; padding-bottom:0; }
+.tile-list .tl-time { font-variant-numeric:tabular-nums; color:var(--muted); margin-right:4px; }
+
+/* Title and description templates */
+.tplbar { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:-2px 0 10px; }
+.tplchip { padding:3px 11px; border-radius:999px; font-size:13px; font-weight:600; background:var(--accent-soft); border:1px solid var(--accent-line); color:var(--accent-dark); box-shadow:none; }
+.tplchip:hover:not(:disabled) { border-color:var(--accent); background:var(--accent-soft); }
+.tplplat { font-weight:500; opacity:.75; }
+.tplmanage { padding:3px 8px; font-size:12.5px; border:0; background:transparent; box-shadow:none; color:var(--accent); }
+.tplbody { font-family:inherit, "Noto Sans Tamil", "Nirmala UI", "Latha", system-ui, sans-serif; line-height:1.55; white-space:pre-wrap; }
+textarea.tplbody { width:100%; }
+.tplpreview { max-width:320px; max-height:4.7em; overflow:hidden; font-size:13px; }
+.tplform { padding:12px; border:1px solid var(--line); border-radius:12px; background:var(--panel2); }
+.tplrow { display:grid; grid-template-columns:2fr 1fr 1fr; gap:10px; } @media (max-width:640px) { .tplrow { grid-template-columns:1fr; } }
+.platedit { margin:0 0 8px 26px; }
+.linkbtn { border:0; background:transparent; box-shadow:none; padding:2px 0; font-size:13px; color:var(--accent); }
+.platbox { margin-top:6px; padding:10px 12px; border:1px solid var(--line); border-radius:10px; background:var(--panel2); }
+
+/* Calendar: drag a scheduled post to another day */
+.chip.movable { cursor:grab; } .chip.movable:active { cursor:grabbing; }
+.chip.dragging { opacity:.45; }
+.cal .day.dropping { background:var(--accent-soft); box-shadow:inset 0 0 0 2px var(--accent); }

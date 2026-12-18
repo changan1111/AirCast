@@ -97,7 +97,8 @@ export const TOURS: Record<string, TourDef> = {
 
 /** Which tour belongs to which page. */
 export function tourForPath(path: string): string | null {
-  if (path === "/") return "library";
+  if (path === "/recordings") return "library";
+  if (path === "/") return null;
   if (path.startsWith("/rec/")) return "editor";
   const first = path.split("/")[1];
   return first && TOURS[first] ? first : null;

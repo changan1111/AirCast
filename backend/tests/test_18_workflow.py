@@ -1,0 +1,161 @@
+"""1.11: one clear status per export, status buttons, the editor's red count, saved templates and the Home dashboard.
+
+Exports and posts are inserted straight into the database (no video is made), so these tests are quick and do not depend on
+the platform fakes. Counts are compared before and after because other test files leave their own exports behind."""
+import uuid
+from datetime import datetime, timedelta, timezone
+
+from fastapi.testclient import TestClient
+
+from app import db
+from .conftest import login
+
+TAMIL = "நன்றி! எங்கள் சேனலை Subscribe செய்யுங்கள் #செய்திகள் #தமிழ்"
+
+
+def as_user(name):
+    from app.main import app
+    c = TestClient(app)
+    login(c, name)
+    return c
+
+
+def mk_export(owner, state="ready", review="draft", **kw):
+    with db.conn() as c:
+        uid = c.execute("SELECT id FROM users WHERE username=%s", (owner,)).fetchone()["id"]
+        rid = c.execute("SELECT id FROM recordings WHERE state='COMPLETE' ORDER BY id LIMIT 1").fetchone()["id"]
+        r = c.execute(
+            "INSERT INTO exports(created_by, name, anchor_recording_id, preset, in_frame, out_frame, n_frames, fps_num, fps_den, duration_s, segments, dedupe_key, "
+            "state, review_state, error, finished_at, reviewed_at, submitted_at) VALUES (%s,%s,%s,'landscape',0,25,25,25,1,1.0,'[]',%s,%s,%s,%s,now(),%s,%s) RETURNING id",
+            (uid, kw.get("name", "t18 " + uuid.uuid4().hex[:6]), rid, uuid.uuid4().hex, state, review,
+             "boom" if state == "failed" else None, datetime.now(timezone.utc) if review in ("approved", "rejected") else None,
+             datetime.now(timezone.utc) if review != "draft" else None)).fetchone()
+        return r["id"]
+
+
+_acc = {}
+
+
+def account(platform="youtube"):
+    if platform not in _acc:
+        with db.conn() as c:
+            _acc[platform] = c.execute("INSERT INTO platform_accounts(platform, label, external_id) VALUES (%s,'T18 channel',%s) RETURNING id", (platform, "t18-" + uuid.uuid4().hex)).fetchone()["id"]
+    return _acc[platform]
+
+
+def mk_pub(eid, state, mode="live", platform="youtube", scheduled_at=None):
+    with db.conn() as c:
+        c.execute("INSERT INTO publications(export_id, account_id, platform, mode, state, metadata, scheduled_at, finished_at, last_error) VALUES (%s,%s,%s,%s,%s,'{}',%s,%s,%s)",
+                  (eid, account(platform), platform, mode, state, scheduled_at, None if state in ("queued", "running") else datetime.now(timezone.utc), "nope" if state == "failed" else None))
+
+
+def lifecycle(c, eid):
+    return next(x for x in c.get("/api/exports?mine=false&limit=200").json()["items"] if x["id"] == eid)
+
+
+# ------------------------------------------------------------------------------------------------ statuses
+def test_each_export_has_one_plain_status():
+    ed = as_user("ed1")
+    draft, queued = mk_export("ed1"), mk_export("ed1", state="queued")
+    review, rejected, failed = mk_export("ed1", review="submitted"), mk_export("ed1", review="rejected"), mk_export("ed1", state="failed")
+    approved, dry, out = mk_export("ed1", review="approved"), mk_export("ed1", review="approved"), mk_export("ed1", review="approved")
+    mk_pub(dry, "dry_run_done", mode="dry_run")                  # a rehearsal is not a publication
+    mk_pub(out, "published")
+    mk_pub(out, "published", platform="x")
+    want = {draft: "draft", queued: "draft", review: "in_review", rejected: "rejected", failed: "failed", approved: "approved", dry: "approved", out: "published"}
+    got = {x["id"]: x for x in ed.get("/api/exports?mine=false&limit=200").json()["items"]}
+    for eid, status in want.items():
+        assert got[eid]["lifecycle"] == status, (eid, got[eid]["lifecycle"], status)
+    assert got[out]["published_count"] == 2 and got[out]["published_platforms"] == ["x", "youtube"]
+    assert got[approved]["published_count"] == 0 and got[approved]["published_platforms"] == []
+
+
+def test_status_buttons_filter_and_count():
+    ed = as_user("ed2")
+    before = ed.get("/api/exports/status-counts?mine=true").json()
+    ids = {"draft": mk_export("ed2"), "in_review": mk_export("ed2", review="submitted"), "approved": mk_export("ed2", review="approved"),
+           "published": mk_export("ed2", review="approved"), "rejected": mk_export("ed2", review="rejected"), "failed": mk_export("ed2", state="failed")}
+    mk_pub(ids["published"], "published")
+    after = ed.get("/api/exports/status-counts?mine=true").json()
+    for k in ids:
+        assert after["counts"][k] == before["counts"][k] + 1, k
+    assert after["total"] == before["total"] + len(ids)
+    for k, eid in ids.items():
+        items = ed.get("/api/exports?mine=true&limit=200&status=%s" % k).json()["items"]
+        assert eid in [x["id"] for x in items] and all(x["lifecycle"] == k for x in items), k
+    assert ed.get("/api/exports?status=bogus").status_code == 422
+
+
+# ------------------------------------------------------------------------------------------------ editor's red count
+def test_alert_count_for_rejected_and_failed_clips():
+    ed, other, appr = as_user("ed2"), as_user("ed3"), as_user("appr")
+    b, o = ed.get("/api/exports/alerts").json(), other.get("/api/exports/alerts").json()
+    rej, bad = mk_export("ed2", review="rejected"), mk_export("ed2", state="failed")
+    mk_export("ed2", review="approved"), mk_export("ed2", review="submitted")              # these do not count
+    a = ed.get("/api/exports/alerts").json()
+    assert (a["count"], a["rejected"], a["failed"]) == (b["count"] + 2, b["rejected"] + 1, b["failed"] + 1)
+    assert other.get("/api/exports/alerts").json()["count"] == o["count"]                    # only the maker is told
+    assert other.post("/api/exports/%d/ack" % bad).status_code == 403                        # somebody else's clip
+    assert appr.post("/api/exports/%d/ack" % bad).status_code == 403
+    assert ed.post("/api/exports/%d/ack" % bad).status_code == 200
+    assert ed.get("/api/exports/alerts").json()["count"] == b["count"] + 1
+    assert next(x for x in ed.get("/api/exports?limit=200").json()["items"] if x["id"] == bad)["needs_alert"] is False
+    assert next(x for x in ed.get("/api/exports?limit=200").json()["items"] if x["id"] == rej)["needs_alert"] is True
+    with db.conn() as c:                                                                      # it fails again later: counts again
+        c.execute("UPDATE exports SET finished_at=now() + interval '1 second' WHERE id=%s", (bad,))
+    assert ed.get("/api/exports/alerts").json()["count"] == b["count"] + 2
+    with db.conn() as c:                                                                      # fixed and sent in again: the rejection is gone
+        c.execute("UPDATE exports SET review_state='submitted' WHERE id=%s", (rej,))
+    assert ed.get("/api/exports/alerts").json()["count"] == b["count"] + 1
+
+
+# ------------------------------------------------------------------------------------------------ templates
+def test_templates_keep_tamil_and_respect_owners():
+    ed, other, ad = as_user("ed1"), as_user("ed2"), as_user("admin1")
+    r = ed.post("/api/templates", json={"name": "Tamil sign-off", "platform": "youtube", "kind": "description", "body": TAMIL + "\n"})
+    assert r.status_code == 201, r.text
+    t = r.json()
+    assert t["body"] == TAMIL and t["can_edit"] is True                                       # exact text back, Tamil intact
+    x = ed.post("/api/templates", json={"name": "X tags", "platform": "x", "kind": "description", "body": "#News"}).json()
+    got = {i["id"]: i for i in other.get("/api/templates?platform=youtube").json()["items"]}
+    assert t["id"] in got and x["id"] not in got and got[t["id"]]["can_edit"] is False        # platform filter keeps "any" and this platform only
+    assert other.patch("/api/templates/%d" % t["id"], json={"body": "hijack"}).status_code == 403
+    assert other.delete("/api/templates/%d" % t["id"]).status_code == 403
+    assert ad.patch("/api/templates/%d" % t["id"], json={"name": "Renamed"}).json()["name"] == "Renamed"
+    assert ed.patch("/api/templates/%d" % t["id"], json={"kind": "title"}).status_code == 200
+    assert ed.patch("/api/templates/%d" % t["id"], json={"body": "ப" * 301}).status_code == 422   # now a title: at most 300 characters
+    assert ed.post("/api/templates", json={"name": "Empty", "body": "  \n "}).status_code == 422
+    assert ed.post("/api/templates", json={"name": "Long title", "kind": "title", "body": "a" * 301}).status_code == 422
+    assert ed.post("/api/templates", json={"name": "Bad platform", "platform": "tiktok", "body": "x"}).status_code == 422
+    assert ed.delete("/api/templates/%d" % t["id"]).status_code == 200
+    assert ed.delete("/api/templates/%d" % x["id"]).status_code == 200
+    assert ed.delete("/api/templates/%d" % x["id"]).status_code == 404
+
+
+# ------------------------------------------------------------------------------------------------ home dashboard
+def day():
+    now = datetime.now(timezone.utc)
+    return {"day_start": (now - timedelta(hours=1)).isoformat(), "day_end": (now + timedelta(hours=23)).isoformat()}
+
+
+def test_home_dashboard_counts_and_scope():
+    appr, ad, ed = as_user("appr"), as_user("admin1"), as_user("ed3")
+    b, be, ba = ad.get("/api/dashboard", params=day()).json(), ed.get("/api/dashboard", params=day()).json(), appr.get("/api/dashboard", params=day()).json()
+    mine = mk_export("ed3", review="submitted")
+    mk_export("ed1", review="submitted")
+    sched = mk_export("ed3", review="approved")
+    mk_pub(sched, "queued", scheduled_at=datetime.now(timezone.utc) + timedelta(hours=2))
+    mk_pub(sched, "failed", platform="x")
+    failed_ex = mk_export("ed3", state="failed")
+    a, ae, aa = ad.get("/api/dashboard", params=day()).json(), ed.get("/api/dashboard", params=day()).json(), appr.get("/api/dashboard", params=day()).json()
+    assert a["review"]["scope"] == "all" and a["review"]["waiting"] == b["review"]["waiting"] + 2
+    assert ae["review"]["scope"] == "mine" and ae["review"]["waiting"] == be["review"]["waiting"] + 1 and mine in [x["id"] for x in ae["review"]["items"]]
+    assert a["scheduled"]["today"] == b["scheduled"]["today"] + 1 and ae["scheduled"]["today"] == be["scheduled"]["today"] + 1     # everybody sees what goes out today
+    assert a["failures"]["posts"] == b["failures"]["posts"] + 1 and a["failures"]["exports"] == b["failures"]["exports"] + 1
+    assert ae["failures"]["posts"] == 0 and ae["failures"]["post_items"] == []                                                      # an editor is not shown publishing problems
+    assert ae["failures"]["exports"] == be["failures"]["exports"] + 1 and failed_ex in [x["id"] for x in ae["failures"]["export_items"]]
+    assert a["failures"]["total"] == a["failures"]["exports"] + a["failures"]["posts"]
+    assert aa["review"]["scope"] == "all" and aa["failures"]["exports"] == 0 and aa["failures"]["posts"] == ba["failures"]["posts"] + 1    # an approver sees publishing problems, not export failures
+    assert set(a["recordings"]) == {"today", "ready", "recording_now", "latest"}
+    assert appr.get("/api/dashboard", params={"day_start": "2026-01-01T00:00:00", "day_end": "2026-01-02T00:00:00"}).status_code == 422     # no time zone
+    assert appr.get("/api/dashboard", params={"day_start": "2026-01-01T00:00:00Z", "day_end": "2026-03-02T00:00:00Z"}).status_code == 422  # not a day

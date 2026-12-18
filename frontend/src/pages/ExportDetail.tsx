@@ -5,6 +5,7 @@ import { Link, useParams } from "react-router-dom";
 import { api, ExportRow, hasRole, fmtBytes, fmtDate, upload } from "../api";
 import { useAuth } from "../auth";
 import PublishPanel from "../components/PublishPanel";
+import TemplatePicker, { addText } from "../components/TemplatePicker";
 
 // Guidance only. Platform limits change: Phase 3 re-verifies them against each API before publishing.
 const LIMITS = [
@@ -100,13 +101,15 @@ export default function ExportDetail() {
           {ready && (
             <div className="panel">
               <h3>3 · Title and description</h3>
-              <label>Title <span className={`counter ${title.length > 100 ? "over" : ""}`}>{title.length}/100</span>
+              <label>Title <span className={`counter ${[...title].length > 100 ? "over" : ""}`}>{[...title].length}/100</span>
                 <input value={title} disabled={!mine || locked} maxLength={100} onChange={(ev) => { dirty.current = true; setTitle(ev.target.value); }} /></label>
-              <label>Description <span className="counter">{desc.length}</span>
-                <textarea value={desc} disabled={!mine || locked} maxLength={5000} onChange={(ev) => { dirty.current = true; setDesc(ev.target.value); }} /></label>
+              <TemplatePicker kind="title" current={title} disabled={!mine || locked} onInsert={(t) => { dirty.current = true; setTitle(addText(title, t, "title")); }} />
+              <label>Description <span className="counter">{[...desc].length}</span>
+                <textarea className="tplbody" value={desc} disabled={!mine || locked} maxLength={5000} onChange={(ev) => { dirty.current = true; setDesc(ev.target.value); }} /></label>
+              <TemplatePicker kind="description" current={desc} disabled={!mine || locked} onInsert={(t) => { dirty.current = true; setDesc(addText(desc, t, "description")); }} />
               <label>Internal name (not published)<input value={name} disabled={!mine || locked} maxLength={200} onChange={(ev) => { dirty.current = true; setName(ev.target.value); }} /></label>
               <div className="muted small">Platform guidance (re-verified before publishing in Phase 3): {LIMITS.map((l) => `${l.name} ${l.title ? `title ≤ ${l.title}, ` : ""}text ≤ ${l.desc}`).join(" · ")}. {desc.length > 280 ? "The description is longer than X allows; a shorter text will be needed for X." : ""}</div>
-              <p><button className="primary" disabled={!mine || locked || title.length > 100} onClick={saveMeta}>Save</button></p>
+              <p><button className="primary" disabled={!mine || locked || [...title].length > 100} onClick={saveMeta}>Save</button></p>
               {locked && <div className="muted small">Locked while awaiting approval. Any later change withdraws the submission.</div>}
             </div>
           )}

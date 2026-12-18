@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { EmptyState, Skel, SkelRows } from "../components/States";
 import { listDrafts } from "../drafts";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { api, fmtBytes, fmtDate, fmtDur, Recording } from "../api";
 import PageHead from "../components/PageHead";
 import Icon from "../components/Icons";
@@ -37,7 +37,9 @@ const tint = (id: number) => { const h = (id * 47) % 360; return `linear-gradien
 
 export default function Library() {
   const nav = useNavigate();
-  const [q, setQ] = useState(""), [range, setRange] = useState<Range>("all"), [cFrom, setCFrom] = useState(""), [cTo, setCTo] = useState(""), [readyOnly, setReadyOnly] = useState(false);
+  const [sp] = useSearchParams();
+  const startRange = sp.get("range");
+  const [q, setQ] = useState(""), [range, setRange] = useState<Range>(startRange === "today" || startRange === "yesterday" || startRange === "week" ? startRange : "all"), [cFrom, setCFrom] = useState(""), [cTo, setCTo] = useState(""), [readyOnly, setReadyOnly] = useState(false);
   const state = readyOnly ? "COMPLETE" : "all";
   const today = new Date();
   const [from, to] = range === "today" ? [dayKey(today), dayKey(today)] : range === "yesterday" ? [dayKey(addDays(today, -1)), dayKey(addDays(today, -1))] : range === "week" ? [dayKey(addDays(today, -6)), dayKey(today)] : range === "custom" ? [cFrom, cTo] : ["", ""];
