@@ -19,6 +19,9 @@ LIST_COLS = ("id, filename, series_key, size_bytes, recorded_at, state, state_re
 
 def _out(r):
     r = dict(r)
+    if r.get("rel_path"):                                    # where the file really is: the folder (and the full path) on the NAS
+        full = os.path.normpath(os.path.join(str(get_settings().nas_root), r["rel_path"]))
+        r["full_path"], r["folder"] = full, os.path.dirname(full)
     if r.get("fps_num"):
         r["fps"] = "%d/%d" % (r["fps_num"], r["fps_den"])
     return r

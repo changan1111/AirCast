@@ -179,3 +179,11 @@ def test_delete_drafts():
         assert c.execute("SELECT 1 FROM exports WHERE id=%s", (submitted,)).fetchone()      # not a draft: kept
         assert c.execute("SELECT 1 FROM exports WHERE id=%s", (running,)).fetchone()        # still being made: kept
     assert ap.post("/api/exports/drafts/clear", json={"mine": False}).status_code == 403    # only administrators clear everybody's
+
+
+def test_recording_location_is_the_folder_not_the_file_name():
+    items = as_user("ed1").get("/api/recordings?limit=5").json()["items"]
+    assert items
+    for r in items:
+        assert r["full_path"].endswith(r["filename"]) and r["folder"] and not r["folder"].endswith(r["filename"])
+        assert r["folder"] == r["full_path"][: -len(r["filename"])].rstrip("/\\")

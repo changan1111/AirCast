@@ -156,7 +156,7 @@ export default function Library() {
             {data.items.map((r) => (
               <tr key={r.id} className={r.state === "COMPLETE" ? "click" : "dim"} tabIndex={r.state === "COMPLETE" ? 0 : undefined} onKeyDown={onKey(r)} onFocus={() => prefetch(r)} onBlur={cancelPrefetch} onMouseEnter={() => prefetch(r)} onMouseLeave={cancelPrefetch} onClick={() => r.state === "COMPLETE" && nav(`/rec/${r.id}`)} title={r.state_reasons?.join("; ")}>
                 <td>{r.filename}{inProgress.has(String(r.id)) && <span className="badge warn editing" title="Your marks and settings are kept. Click to continue.">✎ in progress</span>}</td>
-                <td className="mono small loc">{r.rel_path}</td>
+                <td className="mono small loc" title={r.full_path || r.rel_path}>{(r.folder || r.rel_path).replace(/([\\/])/g, "$1\u200b")}</td>
                 <td className="nw">{fmtDate(r.recorded_at)}</td>
                 <td className="nw">{fmtDur(r.duration_s)}</td>
                 <td className="nw">{fmtBytes(r.size_bytes)}</td>
