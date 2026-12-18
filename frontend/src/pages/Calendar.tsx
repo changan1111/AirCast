@@ -56,18 +56,16 @@ export default function Calendar() {
     } catch (e) { setItems(before); toast.bad((e as ApiError).message); }
     load();
   };
-  /** Same time of day, another day. If that moment has already passed (dropped on today), ask for a time. */
+  /** Dropped on another day: the time box opens with the same time of day already filled in. Press Move to keep it, or change it first. */
   const moveToDay = async (i: Item, day: Date) => {
     const was = new Date(i.when_at);
     if (dayKey(was) === dayKey(day)) return;
-    let when = new Date(day.getFullYear(), day.getMonth(), day.getDate(), was.getHours(), was.getMinutes());
-    if (when.getTime() < Date.now() + MIN_LEAD_MS) {
-      const guess = new Date(Date.now() + 3600e3); guess.setMinutes(0, 0, 0);
-      const v = await dlg.prompt({ title: "Pick a time", body: `${day.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })} at ${hhmm(i.when_at)} has already passed.`, label: "New date and time (your computer's time)", type: "datetime-local", initial: toLocalInput(guess), confirmText: "Move", required: true });
-      if (!v) return;
-      when = new Date(v);
-      if (isNaN(when.getTime())) { toast.bad("That date and time was not understood."); return; }
-    }
+    let guess = new Date(day.getFullYear(), day.getMonth(), day.getDate(), was.getHours(), was.getMinutes());
+    if (guess.getTime() < Date.now() + MIN_LEAD_MS) { guess = new Date(Date.now() + 3600e3); guess.setMinutes(0, 0, 0); }
+    const v = await dlg.prompt({ title: "Move to another day", body: `${day.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })}. Change the time if you need to.`, label: "Date and time (your computer's time)", type: "datetime-local", initial: toLocalInput(guess), confirmText: "Move", required: true });
+    if (!v) return;
+    const when = new Date(v);
+    if (isNaN(when.getTime())) { toast.bad("That date and time was not understood."); return; }
     await send(i, when);
   };
   const moveWithDialog = async (i: Item) => {
@@ -99,7 +97,7 @@ export default function Calendar() {
         <b aria-live="polite" style={{ minWidth: 150, textAlign: "center" }}>{month.toLocaleDateString([], { month: "long", year: "numeric" })}</b>
         <button onClick={() => shift(1)} aria-label="Next month">Next ›</button>
         <button onClick={() => { const d = new Date(); setMonth(new Date(d.getFullYear(), d.getMonth(), 1)); setSel(dayKey(d)); }}>Today</button>
-        {canMove && <span className="muted small">Drag a scheduled post to another day to reschedule it.</span>}
+        {canMove && <span className="muted small">Drag a scheduled post to another day, then set the time. Or use Move… to change the date and time.</span>}
         <span className="muted small">
           <span className="chip scheduled" style={{ display: "inline-block" }}>scheduled</span> <span className="chip published" style={{ display: "inline-block" }}>published</span> <span className="chip bad" style={{ display: "inline-block" }}>needs attention</span>
         </span>

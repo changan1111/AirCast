@@ -135,6 +135,8 @@ def test_abort_all_scheduled_posts_of_an_export(fake):
     assert r.status_code == 200 and r.json() == {"aborted": 2}, r.text
     drain_jobs()
     assert {p["state"] for p in all_pubs(ap, eid)} == {"cancelled"} and len(fake.videos) == v0 and len(fake.x_tweets) == t0
+    cal = ap.get("/api/publishing/calendar", params={"start": iso(days=-1), "end": iso(days=3)}).json()["items"]
+    assert not any(i["export_id"] == eid for i in cal)                                                          # aborted posts leave the calendar
     assert ap.post("/api/exports/%d/publications/abort-scheduled" % eid).json() == {"aborted": 0}              # nothing left to abort
     assert client("ed1").post("/api/exports/%d/publications/abort-scheduled" % eid).status_code == 403         # editors cannot
 

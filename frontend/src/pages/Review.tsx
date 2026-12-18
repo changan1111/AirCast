@@ -34,13 +34,13 @@ export default function Review() {
   /** Approved clips show whether they already went out. */
   const badgeOf = (e: ExportRow): [string, Tone] => tab === "submitted" ? ["In review (yet to approve)", "warn"] : tab === "rejected" ? ["Rejected", "bad"]
     : e.published_count > 0 ? ["Published", "ok"] : ["Approved (yet to publish)", "info"];
-  const goneOut = (e: ExportRow) => tab === "approved" && e.published_count > 0 && <div className="small okline">Posted to {e.published_platforms.map((p) => PLATFORM_NAME[p] || p).join(", ")}</div>;
+  const goneOut = (e: ExportRow) => tab === "approved" && e.published_count > 0 && <div className="small okline">Published to {e.published_platforms.map((p) => PLATFORM_NAME[p] || p).join(", ")}</div>;
   const comingUp = (e: ExportRow) => tab === "approved" && e.scheduled_count > 0 && e.next_scheduled_at && <div className="small">Scheduled · next {fmtDate(e.next_scheduled_at)}</div>;
   const title = (e: ExportRow) => e.title || e.name || `Export ${e.id}`;
   const actions = (e: ExportRow, _wide?: boolean) => (
     <>
       {tab === "submitted" && <button className="primary" onClick={() => setRev(e)}>Review</button>}
-      {tab === "approved" && <button className={e.published_count > 0 ? "" : "primary"} onClick={() => setPub(e)}>{e.published_count > 0 ? "Publish again" : "Publish"}</button>}
+      {tab === "approved" && e.published_count === 0 && <button className="primary" onClick={() => setPub(e)}>Publish</button>}
       <Link className="btn" to={`/exports/${e.id}`}>{tab === "rejected" ? "Open" : "Details"}</Link>
     </>
   );
@@ -88,7 +88,7 @@ export default function Review() {
                   <td><span className="rthumb">{e.has_thumbnail && <img className="mini" src={`/api/exports/${e.id}/thumbnail?v=${e.metadata_updated_at || ""}`} alt="" />}</span><b>{title(e)}</b>{tab === "approved" && <div><span className={`badge ${badgeOf(e)[1]}`}>{badgeOf(e)[0]}</span></div>}{goneOut(e)}{comingUp(e)}</td>
                   <td>{fmtOf(e)}</td><td>{fmtDur(e.duration_s)}</td><td>{e.submitted_by_name}</td><td className="nw">{whenLabel(stamp(e, tab))}</td>
                   {tab !== "submitted" && <td style={{ minWidth: 200 }}><Reason e={e} /></td>}
-                  <td className="actions">{tab === "submitted" && <button className="primary" onClick={() => setRev(e)}>Review</button>}{tab === "approved" && <button className={e.published_count > 0 ? "" : "primary"} onClick={() => setPub(e)}>{e.published_count > 0 ? "Publish again" : "Publish"}</button>} <Link className="btn" to={`/exports/${e.id}`}>{tab === "rejected" ? "Open" : "Details"}</Link></td>
+                  <td className="actions">{tab === "submitted" && <button className="primary" onClick={() => setRev(e)}>Review</button>}{tab === "approved" && e.published_count === 0 && <button className="primary" onClick={() => setPub(e)}>Publish</button>} <Link className="btn" to={`/exports/${e.id}`}>{tab === "rejected" ? "Open" : "Details"}</Link></td>
                 </tr>
               ))}
             </tbody>

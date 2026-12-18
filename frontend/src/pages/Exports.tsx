@@ -63,6 +63,8 @@ export default function Exports() {
     try { await api("POST", `/api/exports/${id}/${what}`); setErr(""); pingAlerts(); } catch (e: any) { setErr(e.message); }
   };
   const canPublish = hasRole(user, "admin", "approver");
+  /** The main button says what the person does next: review a clip waiting for approval, publish an approved one, just view a published one. */
+  const openLabel = (e: ExportRow) => (e.lifecycle === "in_review" ? (canPublish ? "Review" : "Open") : e.lifecycle === "approved" ? (canPublish ? "Publish" : "Open") : e.lifecycle === "published" ? "View" : "Open");
   const abortScheduled = async (e: ExportRow) => {
     if (!window.confirm(`Abort the ${e.scheduled_count} scheduled post${e.scheduled_count === 1 ? "" : "s"} of this clip? Nothing will be posted.`)) return;
     try { await api("POST", `/api/exports/${e.id}/publications/abort-scheduled`); setErr(""); } catch (x: any) { setErr(x.message); }
@@ -75,7 +77,7 @@ export default function Exports() {
   const extra = (e: ExportRow) => (
     <>
       {WORK[e.state] && <div className="muted small">{WORK[e.state]}{e.state === "running" && e.progress ? ` ${Math.round(e.progress * 100)}%` : ""}</div>}
-      {e.published_count > 0 && <div className="small okline">Posted to {platforms(e)}</div>}
+      {e.published_count > 0 && <div className="small okline">Published to {platforms(e)}</div>}
       {e.scheduled_count > 0 && e.next_scheduled_at && <div className="small">Scheduled · next {fmtDate(e.next_scheduled_at)}</div>}
       {e.needs_alert && (hasRole(user, "admin") || e.created_by === user?.id) && (
         <div className="alertline"><span>{e.lifecycle === "failed" ? "The export failed." : "Sent back by the approver."}</span><button onClick={() => dismiss(e.id)}>Dismiss</button></div>
@@ -86,7 +88,7 @@ export default function Exports() {
     const can = hasRole(user, "admin") || e.created_by === user?.id;
     return (
       <>
-        {e.state === "ready" && <Link className="btn primary" to={`/exports/${e.id}`}>{e.review_state === "draft" || e.review_state === "rejected" ? "Open" : "Review"}</Link>}
+        {e.state === "ready" && <Link className="btn primary" to={`/exports/${e.id}`}>{openLabel(e)}</Link>}
         {e.state === "ready" && <a className="btn" href={`/api/exports/${e.id}/download`}>Download</a>}
         {(e.state === "queued" || e.state === "running") && can && <button onClick={() => act(e.id, "cancel")}>Cancel</button>}
         {e.scheduled_count > 0 && canPublish && <button className="danger" onClick={() => abortScheduled(e)}>Abort scheduled</button>}
@@ -146,9 +148,10 @@ export default function Exports() {
                   {e.error && <div className="muted small" title={e.error}>{e.error.slice(0, 80)}</div>}
                 </td>
                 <td className="actions">
-                  {e.state === "ready" && <><Link className="btn" to={`/exports/${e.id}`}>Review</Link> <button onClick={() => setOpen(open === e.id ? null : e.id)}>{open === e.id ? "Hide" : "Quick view"}</button> <a className="btn" href={`/api/exports/${e.id}/download`}>Download {e.output_size ? fmtBytes(e.output_size) : ""}</a>
+                  {e.state === "ready" && <><Link className="btn" to={`/exports/${e.id}`}>{openLabel(e)}</Link> <button onClick={() => setOpen(open === e.id ? null : e.id)}>{open === e.id ? "Hide" : "Quick view"}</button> <a className="btn" href={`/api/exports/${e.id}/download`}>Download {e.output_size ? fmtBytes(e.output_size) : ""}</a>
                     {window.aircastElectron && <button title="Drag this into Final Cut Pro or Finder" draggable onDragStart={(ev) => { ev.preventDefault(); dragToDesktop(e.id); }}>⠿ Drag to FCP</button>}</>}
                   {(e.state === "queued" || e.state === "running") && (hasRole(user, "admin") || e.created_by === user?.id) && <button onClick={() => act(e.id, "cancel")}>Cancel</button>}
+                  {e.scheduled_count > 0 && canPublish && <button className="danger" onClick={() => abortScheduled(e)}>Abort scheduled</button>}
                   {(e.state === "failed" || e.state === "cancelled") && (hasRole(user, "admin") || e.created_by === user?.id) && <button onClick={() => act(e.id, "retry")}>Retry</button>}
                 </td>
               </tr>

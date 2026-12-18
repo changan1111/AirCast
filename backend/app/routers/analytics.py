@@ -28,7 +28,7 @@ def _tz(name):
 # ------------------------------------------------------------------------------------------------------ calendar
 @router.get("/publishing/calendar")
 def calendar(start: datetime, end: datetime, platform: Optional[str] = None, user=Depends(security.require_user)):
-    """Everything posted, waiting for its time, or failed between start and end (at most 62 days), placed on the day it belongs to."""
+    """Everything posted, waiting for its time, or failed (aborted and cancelled posts are not shown) between start and end (at most 62 days), placed on the day it belongs to."""
     if start.tzinfo is None or end.tzinfo is None:
         raise HTTPException(422, "start and end must include a time zone")
     if end <= start or end - start > timedelta(days=62):
@@ -38,7 +38,7 @@ def calendar(start: datetime, end: datetime, platform: Optional[str] = None, use
          "(p.state='queued' AND p.scheduled_at > now()) AS scheduled, "
          "CASE WHEN p.state='published' THEN COALESCE(p.finished_at, p.created_at) ELSE COALESCE(p.scheduled_at, p.finished_at, p.created_at) END AS when_at "
          "FROM publications p JOIN exports e ON e.id=p.export_id JOIN platform_accounts a ON a.id=p.account_id LEFT JOIN users u ON u.id=p.requested_by "
-         "LEFT JOIN publication_latest_metrics lm ON lm.publication_id=p.id WHERE (%s::text IS NULL OR p.platform=%s)) x "
+         "LEFT JOIN publication_latest_metrics lm ON lm.publication_id=p.id WHERE p.state <> 'cancelled' AND (%s::text IS NULL OR p.platform=%s)) x "
          "WHERE x.when_at >= %s AND x.when_at < %s ORDER BY x.when_at LIMIT 1000")
     with db.conn() as c:
         return {"items": c.execute(q, (platform, platform, start, end)).fetchall()}
