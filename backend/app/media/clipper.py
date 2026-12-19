@@ -264,7 +264,10 @@ def build_export_cmd(ffmpeg, ffver, segments, out, preset="landscape", encode="h
     return cmd, total, plans
 
 
-def build_proxy_cmd(ffmpeg, ffver, src, out, info, height=540, crf=26, audio_mode="auto", sr=48000, deint=None):
+PROXY_PRESETS = ("ultrafast", "superfast", "veryfast", "faster", "fast", "medium")
+
+
+def build_proxy_cmd(ffmpeg, ffver, src, out, info, height=540, crf=26, audio_mode="auto", sr=48000, deint=None, preset="veryfast"):
     """Browser proxy: same fps, same frame count, 1 s GOP, faststart, progressive."""
     fps = fps_of(info)
     gop = max(1, int(round(float(fps))))
@@ -283,7 +286,7 @@ def build_proxy_cmd(ffmpeg, ffver, src, out, info, height=540, crf=26, audio_mod
     if asrc:
         cmd += ["-map", "[a]"]
     cmd += fps_mode_args(ffver)
-    cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf), "-profile:v", "high", "-level:v", "4.0",
+    cmd += ["-c:v", "libx264", "-preset", preset if preset in PROXY_PRESETS else "veryfast", "-crf", str(crf), "-profile:v", "high", "-level:v", "4.0",
             "-pix_fmt", "yuv420p", "-g", str(gop), "-keyint_min", str(gop), "-sc_threshold", "0", "-bf", "2"]
     if asrc:
         cmd += ["-c:a", "aac", "-b:a", "128k", "-ar", str(sr), "-ac", "2"]
