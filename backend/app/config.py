@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     max_concurrent_ffmpeg: int = 2     # PROVISIONAL: from Phase 0 P0-NAS-04
     proxy_height: int = 540
     proxy_crf: int = 26
+    proxy_audio_kbps: int = 128        # audio bitrate of preview proxies (24-192). 64 is fine for speech and saves ~half of the audio size
+    proxy_audio_channels: int = 2      # 2 = stereo, 1 = mono (smaller)
     proxy_preset: str = "veryfast"     # x264 speed for preview proxies: ultrafast is ~35% quicker than veryfast, files are larger
     export_crf: int = 18
     export_x264_preset: str = "veryfast"

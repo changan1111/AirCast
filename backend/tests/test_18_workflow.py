@@ -199,3 +199,17 @@ def test_proxy_preset_is_configurable_and_safe():
         return                                                                          # the stub info lacks a field this ffmpeg builder wants: the setting itself is checked below
     assert base[base.index("-preset") + 1] == "ultrafast"
     assert bad[bad.index("-preset") + 1] == "veryfast"                                  # an unknown value falls back to the default
+
+
+def test_proxy_audio_bitrate_is_configurable_and_clamped():
+    from app.media import clipper
+    info = {"video": {"fps": "24/1", "r_frame_rate": "24/1", "avg_frame_rate": "24/1", "field_order": "progressive", "sar": "1/1", "width": 1920, "height": 1080},
+            "audio": [{"channels": 2}]}
+    def cmd(**kw):
+        return clipper.build_proxy_cmd("ffmpeg", (7, 0), "in.mp4", "out.mp4", info, 360, 28, **kw)
+    c = cmd(audio_kbps=64, audio_ch=1)
+    assert c[c.index("-b:a") + 1] == "64k" and c[c.index("-ac") + 1] == "1"
+    c = cmd()
+    assert c[c.index("-b:a") + 1] == "128k" and c[c.index("-ac") + 1] == "2"           # defaults unchanged
+    assert cmd(audio_kbps=1)[cmd(audio_kbps=1).index("-b:a") + 1] == "24k"              # clamped
+    assert cmd(audio_kbps=9999)[cmd(audio_kbps=9999).index("-b:a") + 1] == "192k"
