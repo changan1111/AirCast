@@ -38,6 +38,7 @@ class Settings(BaseSettings):
     proxy_audio_kbps: int = 128        # audio bitrate of preview proxies (24-192). 64 is fine for speech and saves ~half of the audio size
     proxy_audio_channels: int = 2      # 2 = stereo, 1 = mono (smaller)
     proxy_preset: str = "veryfast"     # x264 speed for preview proxies: ultrafast is ~35% quicker than veryfast, files are larger
+    proxy_lowres: int = 0              # 0 = off (default). 1 = decode MPEG-2 (XDCAM) at half size: faster preview builds. Ignored for other codecs. Cuts/exports never use it
     export_crf: int = 18
     export_x264_preset: str = "veryfast"
     verify_edges: bool = True          # compare first/last exported frame with the proxy

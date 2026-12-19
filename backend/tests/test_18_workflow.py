@@ -213,3 +213,16 @@ def test_proxy_audio_bitrate_is_configurable_and_clamped():
     assert c[c.index("-b:a") + 1] == "128k" and c[c.index("-ac") + 1] == "2"           # defaults unchanged
     assert cmd(audio_kbps=1)[cmd(audio_kbps=1).index("-b:a") + 1] == "24k"              # clamped
     assert cmd(audio_kbps=9999)[cmd(audio_kbps=9999).index("-b:a") + 1] == "192k"
+
+
+def test_proxy_lowres_is_optional_and_mpeg2_only():
+    from app.media import clipper
+    def mk(codec):
+        return {"video": {"codec": codec, "fps": "25/1", "r_frame_rate": "25/1", "avg_frame_rate": "25/1", "field_order": "tt", "sar": "1/1", "width": 1920, "height": 1080}, "audio": []}
+    def cmd(codec, **kw):
+        return clipper.build_proxy_cmd("ffmpeg", (7, 0), "in.mxf", "out.mp4", mk(codec), 360, 32, **kw)
+    off = cmd("mpeg2video")
+    assert "-lowres" not in off                                         # default: unchanged
+    on = cmd("mpeg2video", lowres=1)
+    assert on[on.index("-lowres") + 1] == "1" and on.index("-lowres") < on.index("-i")   # before the input
+    assert "-lowres" not in cmd("h264", lowres=1)                       # other codecs ignore it

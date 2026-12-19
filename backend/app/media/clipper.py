@@ -267,7 +267,7 @@ def build_export_cmd(ffmpeg, ffver, segments, out, preset="landscape", encode="h
 PROXY_PRESETS = ("ultrafast", "superfast", "veryfast", "faster", "fast", "medium")
 
 
-def build_proxy_cmd(ffmpeg, ffver, src, out, info, height=540, crf=26, audio_mode="auto", sr=48000, deint=None, preset="veryfast", audio_kbps=128, audio_ch=2):
+def build_proxy_cmd(ffmpeg, ffver, src, out, info, height=540, crf=26, audio_mode="auto", sr=48000, deint=None, preset="veryfast", audio_kbps=128, audio_ch=2, lowres=0):
     """Browser proxy: same fps, same frame count, 1 s GOP, faststart, progressive."""
     fps = fps_of(info)
     gop = max(1, int(round(float(fps))))
@@ -282,7 +282,11 @@ def build_proxy_cmd(ffmpeg, ffver, src, out, info, height=540, crf=26, audio_mod
     asrc = audio_source(0, info, audio_mode)
     if asrc:
         graph += ";%s,aresample=%d[a]" % (asrc, sr)
-    cmd = [ffmpeg, "-hide_banner", "-nostdin", "-y", "-i", str(src), "-filter_complex", graph, "-map", "[v]"]
+    cmd = [ffmpeg, "-hide_banner", "-nostdin", "-y"]
+    # Half-size decode: only for MPEG-2 (XDCAM) sources, where it is a safe speed-up. Preview only; exports never use it.
+    if int(lowres or 0) == 1 and (info["video"].get("codec") or "").lower() == "mpeg2video":
+        cmd += ["-lowres", "1"]
+    cmd += ["-i", str(src), "-filter_complex", graph, "-map", "[v]"]
     if asrc:
         cmd += ["-map", "[a]"]
     cmd += fps_mode_args(ffver)

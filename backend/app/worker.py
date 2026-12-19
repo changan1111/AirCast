@@ -102,7 +102,7 @@ def handle_proxy(job):
     final = s.proxies_dir / ("%d_%d.mp4" % (rid, gen))
     cmd = clipper.build_proxy_cmd(s.ffmpeg, ffmpeg_version_major_minor(s.ffmpeg), str(src), tmp, rec_info(rec),
                                   s.proxy_height, s.proxy_crf, s.audio_mode, preset=s.proxy_preset,
-                                  audio_kbps=s.proxy_audio_kbps, audio_ch=s.proxy_audio_channels)
+                                  audio_kbps=s.proxy_audio_kbps, audio_ch=s.proxy_audio_channels, lowres=s.proxy_lowres)
     res = run_ffmpeg(cmd, rec["n_frames"], _hb(job["id"]), _cancel_check(job["id"]))
     if res.cancelled:
         _rm(tmp)
