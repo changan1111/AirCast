@@ -100,7 +100,7 @@ def validate_and_accept(c, rec, path):
     # Only recent recordings get a preview automatically. Older ones are built on demand when an editor opens them
     # (so a first scan of a big NAS archive does not queue days of FFmpeg work in front of the file somebody needs now).
     age_days = (datetime.now(timezone.utc) - rec["recorded_at"]).total_seconds() / 86400 if rec.get("recorded_at") else 0
-    if s.proxy_auto_days <= 0 or age_days <= s.proxy_auto_days:
+    if s.proxy_auto_days >= 0 and (s.proxy_auto_days == 0 or age_days <= s.proxy_auto_days):   # -1: never automatic, only when somebody opens the recording
         # newest recordings first: lower number runs first, and every day of age adds 20 (never reaching the editor-request priority of 50)
         prio = 100 + min(int(age_days * 20), 99)
         jobs.enqueue(c, "proxy", {"recording_id": rec["id"]}, priority=prio, dedupe_key="proxy:%d" % rec["id"])

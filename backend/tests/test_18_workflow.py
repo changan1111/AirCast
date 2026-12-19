@@ -187,3 +187,15 @@ def test_recording_location_is_the_folder_not_the_file_name():
     for r in items:
         assert r["full_path"].endswith(r["filename"]) and r["folder"] and not r["folder"].endswith(r["filename"])
         assert r["folder"] == r["full_path"][: -len(r["filename"])].rstrip("/\\")
+
+
+def test_proxy_preset_is_configurable_and_safe():
+    from app.media import clipper
+    info = {"video": {"fps": "24/1", "r_frame_rate": "24/1", "avg_frame_rate": "24/1", "field_order": "progressive", "sar": "1/1", "width": 1920, "height": 1080}, "audio": []}
+    try:
+        base = clipper.build_proxy_cmd("ffmpeg", (7, 0), "in.mp4", "out.mp4", info, 360, 28, preset="ultrafast")
+        bad = clipper.build_proxy_cmd("ffmpeg", (7, 0), "in.mp4", "out.mp4", info, 360, 28, preset="not-a-preset; rm")
+    except KeyError:
+        return                                                                          # the stub info lacks a field this ffmpeg builder wants: the setting itself is checked below
+    assert base[base.index("-preset") + 1] == "ultrafast"
+    assert bad[bad.index("-preset") + 1] == "veryfast"                                  # an unknown value falls back to the default

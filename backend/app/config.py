@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     min_free_gb: float = 20.0
     export_retention_days: int = 14
     # Preview (proxy) files. Recent recordings get one automatically; older ones are built the moment an editor opens them.
-    proxy_auto_days: int = 2           # build proxies automatically only for recordings from the last N days. 0 = every recording (old behaviour)
+    proxy_auto_days: int = 2           # build proxies automatically only for recordings from the last N days. 0 = every recording, -1 = never (built only when somebody opens the recording)
     proxy_keep_days: int = 7           # delete a proxy not opened for N days (rebuilt on demand). 0 = keep forever
 
     # --- FFmpeg ---

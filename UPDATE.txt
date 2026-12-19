@@ -1,5 +1,6 @@
-Copy over the same paths (after fix, fix2, fix3). No migration needed.
-1. Stop AirCast; free port 8000 (netstat -ano | findstr LISTENING | findstr :8000 -> taskkill /PID <pid> /T /F)
-2. cd frontend ; npm run build
-3. windows\start_windows.bat ; Ctrl+F5.
-Recordings > Location now shows the folder the file is in (full path on the NAS/disk). Hover for the full file path.
+Copy over the same paths (after fix ... fix5).
+1. In .env.windows set:  AIRCAST_PROXY_AUTO_DAYS=-1
+2. Stop AirCast, free port 8000.
+3. cd frontend ; npm run build
+4. windows\start_windows.bat ; Ctrl+F5.
+AUTO_DAYS: 0 = every recording, 1/2/... = recordings from the last 1/2/... days, -1 = never automatic (proxy built only when a recording is opened).
