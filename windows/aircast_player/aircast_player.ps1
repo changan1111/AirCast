@@ -14,5 +14,4 @@ if (-not (Test-Path -LiteralPath $path)) {
   [System.Windows.MessageBox]::Show("The file cannot be reached from this PC:`n$path`n`nCheck that $root opens in File Explorer.", "AirCast") | Out-Null
   exit 1
 }
-Start-Process -FilePath $cfg.vlc_path -ArgumentList @("--no-one-instance", "`"$path`"")
-
+Start-Process -FilePath $cfg.vlc_path -ArgumentList @("--no-one-instance", $path)

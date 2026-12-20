@@ -124,13 +124,7 @@ export default function Editor() {
           for (const c of todo) { try { await api("POST", `/api/recordings/${c.recording_id}/proxy`); } catch { /* viewers may not start previews */ } }
           if (todo.length) { try { setTl(await api<Timeline>("GET", `/api/recordings/${id}/timeline`)); } catch { /* next poll will do it */ } }
         }
-      } catch (e: any) {
-        if (!alive) return;
-        if (e instanceof ApiError && e.status === 404) {          // the recording left the index (older than the index window): its saved marks can no longer be used
-          clearDraft(id);
-          setErr("This recording is older than the index window and was removed from AirCast (the file on the NAS is untouched). Use \"Older recordings\" in the Library to bring it back.");
-        } else setErr(e.message);
-      }
+      } catch (e: any) { if (alive) setErr(e.message); }
     };
     load();
     const iv = setInterval(() => { if (!tlRef.current || tlRef.current.chunks.some((c) => c.proxy_status !== "ready" || c.windows_building || c.full_building)) load(); }, 4000);
@@ -140,7 +134,12 @@ export default function Editor() {
   const chunk = tl?.chunks[chunkIdx];
   const [winId, setWinId] = useState<number | null>(null), [showAdd, setShowAdd] = useState(false);
   const wsNow = winsOf(chunk);
-  const activeWin: Win | null = wsNow.length ? wsNow.find((w) => w.id === winId) || wsNow[0] : null;
+  const activeWin: Win | null = wsNow.length ? wsNow.find((w) => w.id === winId) || nearestWin(wsNow, curRef.current - (chunk?.start || 0)) : null;
+  const [zoomLoaded, setZoomLoaded] = useState(true);                  // timeline shows only the loaded part (big and easy to mark) or the whole recording
+  const [vsize, setVsize] = useState<string>(() => { try { return localStorage.getItem("aircast.playerSize") || "medium"; } catch { return "medium"; } });
+  const boxRef = useRef<HTMLDivElement>(null);
+  const pickSize = (v: string) => { setVsize(v); try { localStorage.setItem("aircast.playerSize", v); } catch { /* not saved */ } };
+  const viewWin = tl && chunk && zoomLoaded && activeWin ? { a: chunk.start + activeWin.start, n: activeWin.n } : null;
   const activeWinRef = useRef<Win | null>(null); activeWinRef.current = activeWin;
   const focusRef = useRef<number | null>(null);                       // a time just asked for with Quick clip: go there when its part is ready
   const winSig = chunk ? `${chunk.full_ready ? "F" : ""}${(chunk.windows || []).map((w) => `${w.id}:${w.start}:${w.n}`).join(",")}` : "";
@@ -330,7 +329,8 @@ export default function Editor() {
   const scrub = (e: React.PointerEvent) => {
     const t = tlRef.current; const bar = barRef.current; if (!t || !bar) return;
     const r = bar.getBoundingClientRect();
-    seekAbs(t.start + ((e.clientX - r.left) / r.width) * (t.end - t.start));
+    const a0 = viewWin ? viewWin.a : t.start, n0 = viewWin ? viewWin.n : t.end - t.start;
+    seekAbs(a0 + clamp((e.clientX - r.left) / r.width, 0, 1) * n0);
   };
 
   const parseTc = (s: string): number | null => (tl ? tcToAbsolute(s, fps, drop, tl.start, tl.end) : null);
@@ -393,7 +393,9 @@ export default function Editor() {
   if (err) return <div><Link to="/recordings">‹ Recordings</Link><div className="error" role="alert">{err}</div></div>;
   if (!tl || !rec || !chunk) return <PageSkel variant="editor" />;
   const total = tl.end - tl.start;
-  const pct = (a: number) => `${((a - tl.start) / total) * 100}%`;
+  const vs = viewWin ? viewWin.a : tl.start, vn = viewWin ? viewWin.n : total;           // the range the timeline bar shows
+  const pct = (a: number) => `${clamp(((a - vs) / vn) * 100, 0, 100)}%`;
+  const inView = (a: number) => a >= vs && a <= vs + vn;
   const proxyReady = chunk.proxy_status === "ready";
   const isWin = proxyReady && winsOf(chunk).length > 0;
   const hms = (sec: number) => { const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), x = Math.floor(sec % 60); return `${h ? h + ":" + String(m).padStart(2, "0") : m}:${String(x).padStart(2, "0")}`; };
@@ -412,7 +414,8 @@ export default function Editor() {
   };
 
   const videoA = (
-        <div className="videobox" data-tour="video" style={{ aspectRatio: String(tl.display_aspect || 16 / 9) }}>
+        <div className="videobox" data-tour="video" ref={boxRef} style={{ aspectRatio: String(tl.display_aspect || 16 / 9), width: "100%", marginInline: "auto",
+          maxWidth: vsize === "wide" ? undefined : `calc(${vsize === "large" ? 68 : 44}vh * ${tl.display_aspect || 16 / 9})` }}>
           {proxyReady
             ? <video ref={vref} key={`${chunk.recording_id}-${chunk.generation}-${activeWin?.id ?? "full"}`} src={activeWin ? `/api/recordings/${chunk.recording_id}/chunk/${activeWin.id}?g=${chunk.generation}` : `/api/recordings/${chunk.recording_id}/proxy?g=${chunk.generation}`} preload="auto"
                 onLoadedMetadata={onLoadedMeta} onSeeked={drawCrop} onLoadedData={drawCrop} onEnded={onEnded} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onClick={togglePlay} />
@@ -434,6 +437,11 @@ export default function Editor() {
   );
   const controlsA = (
     <>
+      <div className="btnrow" style={{ flexWrap: "wrap", alignItems: "center", marginBottom: 6 }}>
+        <span className="muted small">Player size</span>
+        {([["medium", "Medium"], ["large", "Large"], ["wide", "Wide"]] as const).map(([k, label]) => <button key={k} className={vsize === k ? "primary" : "ghost"} onClick={() => pickSize(k)}>{label}</button>)}
+        <button className="ghost" onClick={() => boxRef.current?.requestFullscreen?.()} title="Full screen (Esc to leave)">⛶ Full screen</button>
+      </div>
       <div className="transport" data-tour="transport">
         <button onClick={() => seekAbs(cur - Math.round(fv))} title="Back 1 second (Shift+←)">⏪ 1s</button>
         <button onClick={() => seekAbs(cur - 1)} title="Back 1 frame (←)">◀ 1f</button>
@@ -445,15 +453,26 @@ export default function Editor() {
         <span className="muted"> frame {cur - tl.start} of {total}</span>
       </div>
 
-      <div className="timeline" data-tour="timeline" role="slider" tabIndex={0} aria-label="Timeline: arrow keys move one frame" aria-valuemin={0} aria-valuemax={total} aria-valuenow={cur - tl.start} aria-valuetext={tc(cur)} ref={barRef} onPointerDown={(e) => { (e.target as HTMLElement).setPointerCapture?.(e.pointerId); scrub(e); }} onPointerMove={(e) => e.buttons === 1 && scrub(e)}>
-        {tl.chunks.slice(1).map((c) => <div key={c.recording_id} className="tick" style={{ left: pct(c.start) }} title="chunk boundary" />)}
-        {tl.chunks.flatMap((c) => winsOf(c).map((w) => (
-          <div key={`w${w.id}`} title="loaded part" style={{ position: "absolute", top: 0, bottom: 0, left: pct(c.start + w.start), width: `${(w.n / total) * 100}%`, background: "rgba(60,140,255,.25)", pointerEvents: "none" }} />
-        )))}
-        {marksOk && <div className="range" style={{ left: pct(inF!), width: `${((outF! + 1 - inF!) / total) * 100}%` }} />}
-        {inF !== null && <div className="mark in" style={{ left: pct(inF) }} />}
-        {outF !== null && <div className="mark out" style={{ left: pct(outF + 1) }} />}
-        <div className="playhead" style={{ left: pct(cur) }} />
+      <div style={{ display: "flex", gap: 6, alignItems: "stretch" }}>
+        {viewWin && activeWin && <button className="ghost" disabled={activeWin.start <= 0} onClick={() => extendPart(-1)} title="Load 2 more minutes before this part">◀ 2 min</button>}
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div className="timeline" data-tour="timeline" style={viewWin ? { height: 88 } : undefined} role="slider" tabIndex={0} aria-label="Timeline: arrow keys move one frame" aria-valuemin={0} aria-valuemax={vn} aria-valuenow={clamp(cur - vs, 0, vn)} aria-valuetext={tc(cur)} ref={barRef} onPointerDown={(e) => { (e.target as HTMLElement).setPointerCapture?.(e.pointerId); scrub(e); }} onPointerMove={(e) => e.buttons === 1 && scrub(e)}>
+            {!viewWin && tl.chunks.slice(1).map((c) => <div key={c.recording_id} className="tick" style={{ left: pct(c.start) }} title="chunk boundary" />)}
+            {!viewWin && tl.chunks.flatMap((c) => winsOf(c).map((w) => (
+              <div key={`w${w.id}`} title="loaded part" style={{ position: "absolute", top: 0, bottom: 0, left: pct(c.start + w.start), width: `${(w.n / vn) * 100}%`, background: "rgba(60,140,255,.25)", pointerEvents: "none" }} />
+            )))}
+            {marksOk && <div className="range" style={{ left: pct(inF!), width: `${clamp(((Math.min(outF! + 1, vs + vn) - Math.max(inF!, vs)) / vn) * 100, 0, 100)}%` }} />}
+            {inF !== null && inView(inF) && <div className="mark in" style={{ left: pct(inF) }} />}
+            {outF !== null && inView(outF + 1) && <div className="mark out" style={{ left: pct(outF + 1) }} />}
+            <div className="playhead" style={{ left: pct(cur) }} />
+          </div>
+          {viewWin && activeWin && (
+            <div className="muted mono small" style={{ display: "flex", justifyContent: "space-between", marginTop: 2 }}>
+              {[0, 0.25, 0.5, 0.75, 1].map((f) => <span key={f}>{hms((activeWin.start + f * activeWin.n) / fv)}</span>)}
+            </div>
+          )}
+        </div>
+        {viewWin && activeWin && <button className="ghost" disabled={activeWin.start + activeWin.n >= chunk.n_frames} onClick={() => extendPart(1)} title="Load 2 more minutes after this part">2 min ▶</button>}
       </div>
 
       <div className="marks" data-tour="marks">
@@ -477,7 +496,9 @@ export default function Editor() {
       {readyNote && <div className="okbox">✔ Preview is ready. You can now mark In and Out.</div>}
       {(isWin || chunk.windows_building) && !chunk.full_ready && (
         <div role="status" style={{ background: "rgba(60,140,255,.12)", border: "1px solid rgba(60,140,255,.35)", borderRadius: 8, padding: "8px 12px", margin: "8px 0", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-          <span><b>Loaded parts:</b> {wsNow.map((w) => `${hms(w.start / fv)}–${hms((w.start + w.n) / fv)}`).join("  ·  ") || "none yet"} <span className="muted small">(time from the start of the file)</span></span>
+          <span><b>Loaded parts</b> <span className="muted small">(time from the start of the file)</span></span>
+          {wsNow.map((w) => <button key={w.id} className={w.id === activeWin?.id ? "primary" : "ghost"} onClick={() => seekAbs(chunk.start + w.start + Math.min(Math.round(30 * fv), Math.floor(w.n / 2)))}>{hms(w.start / fv)}–{hms((w.start + w.n) / fv)}</button>)}
+          <button className="ghost" onClick={() => setZoomLoaded(!zoomLoaded)} title="Zoom the timeline to the loaded part, or show the whole recording">{zoomLoaded ? "Show whole recording" : "Zoom to this part"}</button>
           <button className="ghost" onClick={() => setShowAdd(true)}>Add another part</button>
           {activeWin && <button className="ghost" onClick={() => extendPart(-1)}>Extend this part 2 min before</button>}
           {activeWin && <button className="ghost" onClick={() => extendPart(1)}>Extend this part 2 min after</button>}

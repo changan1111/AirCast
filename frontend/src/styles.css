@@ -671,3 +671,6 @@ textarea.tplbody { width:100%; }
 .chip.movable { cursor:grab; } .chip.movable:active { cursor:grabbing; }
 .chip.dragging { opacity:.45; }
 .cal .day.dropping { background:var(--accent-soft); box-shadow:inset 0 0 0 2px var(--accent); }
+
+/* player in full screen: fill the screen whatever size was chosen */
+.videobox:fullscreen { max-width:none !important; width:100vw !important; height:100vh; aspect-ratio:auto !important; border-radius:0; }
