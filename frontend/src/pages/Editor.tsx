@@ -136,9 +136,7 @@ export default function Editor() {
   const wsNow = winsOf(chunk);
   const activeWin: Win | null = wsNow.length ? wsNow.find((w) => w.id === winId) || nearestWin(wsNow, curRef.current - (chunk?.start || 0)) : null;
   const [zoomLoaded, setZoomLoaded] = useState(true);                  // timeline shows only the loaded part (big and easy to mark) or the whole recording
-  const [vsize, setVsize] = useState<string>(() => { try { return localStorage.getItem("aircast.playerSize") || "medium"; } catch { return "medium"; } });
   const boxRef = useRef<HTMLDivElement>(null);
-  const pickSize = (v: string) => { setVsize(v); try { localStorage.setItem("aircast.playerSize", v); } catch { /* not saved */ } };
   const viewWin = tl && chunk && zoomLoaded && activeWin ? { a: chunk.start + activeWin.start, n: activeWin.n } : null;
   const activeWinRef = useRef<Win | null>(null); activeWinRef.current = activeWin;
   const focusRef = useRef<number | null>(null);                       // a time just asked for with Quick clip: go there when its part is ready
@@ -414,8 +412,7 @@ export default function Editor() {
   };
 
   const videoA = (
-        <div className="videobox" data-tour="video" ref={boxRef} style={{ aspectRatio: String(tl.display_aspect || 16 / 9), width: "100%", marginInline: "auto",
-          maxWidth: vsize === "wide" ? undefined : `calc(${vsize === "large" ? 68 : 44}vh * ${tl.display_aspect || 16 / 9})` }}>
+        <div className="videobox" data-tour="video" ref={boxRef} style={{ aspectRatio: String(tl.display_aspect || 16 / 9) }}>
           {proxyReady
             ? <video ref={vref} key={`${chunk.recording_id}-${chunk.generation}-${activeWin?.id ?? "full"}`} src={activeWin ? `/api/recordings/${chunk.recording_id}/chunk/${activeWin.id}?g=${chunk.generation}` : `/api/recordings/${chunk.recording_id}/proxy?g=${chunk.generation}`} preload="auto"
                 onLoadedMetadata={onLoadedMeta} onSeeked={drawCrop} onLoadedData={drawCrop} onEnded={onEnded} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onClick={togglePlay} />
@@ -438,8 +435,6 @@ export default function Editor() {
   const controlsA = (
     <>
       <div className="btnrow" style={{ flexWrap: "wrap", alignItems: "center", marginBottom: 6 }}>
-        <span className="muted small">Player size</span>
-        {([["medium", "Medium"], ["large", "Large"], ["wide", "Wide"]] as const).map(([k, label]) => <button key={k} className={vsize === k ? "primary" : "ghost"} onClick={() => pickSize(k)}>{label}</button>)}
         <button className="ghost" onClick={() => boxRef.current?.requestFullscreen?.()} title="Full screen (Esc to leave)">⛶ Full screen</button>
       </div>
       <div className="transport" data-tour="transport">
@@ -520,7 +515,10 @@ export default function Editor() {
               {controlsA}
               {useB && <ClipBPlayer b={clipB} setB={setClipB} bref={bref} ctl={bctl} />}
             </div>
-          : videoA}
+          : <div className="leftcol">
+              {videoA}
+              {controlsA}
+            </div>}
         <div className="side" data-tour="export-panel">
           <h3>Export</h3>
           <div className="btnrow"><button onClick={suggest}>Suggest moments (loud sound)</button><span className="muted small">{hint}</span></div>
@@ -576,8 +574,6 @@ export default function Editor() {
           <p className="muted small">The clip is cut from the original recording (not from this preview). You will review the result before anything is published.</p>
         </div>
       </div>
-
-      {!stackish && controlsA}
     </div>
   );
 }
