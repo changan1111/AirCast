@@ -5,6 +5,8 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { api, fmtBytes, fmtDate, fmtDur, Recording } from "../api";
 import PageHead from "../components/PageHead";
 import Icon from "../components/Icons";
+import OlderRecordings from "../components/OlderRecordings";
+import ChunkDialog from "../components/ChunkDialog";
 
 const BADGE: Record<string, string> = { COMPLETE: "ok", UNSTABLE: "warn", INVALID: "bad", INCOMPLETE_SUSPECT: "bad", MISSING: "bad" };
 const LABEL: Record<string, string> = { COMPLETE: "Ready", UNSTABLE: "Still recording", INVALID: "Invalid", INCOMPLETE_SUSPECT: "Incomplete", MISSING: "Missing from NAS" };
@@ -35,7 +37,17 @@ const dayTitle = (iso: string) => {
 /** A steady colour per recording, used behind (or instead of) the thumbnail. */
 const tint = (id: number) => { const h = (id * 47) % 360; return `linear-gradient(135deg, hsl(${h} 52% 30%), hsl(${(h + 28) % 360} 58% 13%))`; };
 
+/** Open the original MXF in VLC on this PC (needs the one-time helper installed). */
+async function openInPlayer(id: number, setErr: (m: string) => void) {
+  try {
+    const d = await api<{ url: string }>("GET", `/api/recordings/${id}/player-link`);
+    window.location.href = d.url;
+    setErr("");
+  } catch (e: any) { setErr(e.message || "could not open the player"); }
+}
+
 export default function Library() {
+  const [chunkFor, setChunkFor] = useState<Recording | null>(null);
   const nav = useNavigate();
   const [sp] = useSearchParams();
   const startRange = sp.get("range");
@@ -106,6 +118,8 @@ export default function Library() {
         <div className="thumbmeta">
           <div className="thumbname" title={r.filename}>{r.filename}{inProgress.has(String(r.id)) && <span className="badge warn editing" title="Your marks and settings are kept. Click to continue.">✎ in progress</span>}</div>
           <div className="thumbsub"><span>{r.state === "UNSTABLE" ? "Now" : when(r.recorded_at)}</span><span>{fmtBytes(r.size_bytes)}</span></div>
+          {ok && <button className="ghost" style={{ marginTop: 6, padding: "2px 8px", fontSize: 12.5 }} onClick={(e) => { e.stopPropagation(); openInPlayer(r.id, setErr); }} title="Open the original file in VLC to find the clip times">Open in player</button>}
+          {ok && <button className="ghost" style={{ marginTop: 6, marginLeft: 6, padding: "2px 8px", fontSize: 12.5 }} onClick={(e) => { e.stopPropagation(); setChunkFor(r); }} title="Prepare only the part you need">Quick clip</button>}
         </div>
       </div>
     );
@@ -132,6 +146,8 @@ export default function Library() {
           <label>To <input type="date" value={cTo} onChange={(e) => { setCTo(e.target.value); setPage(0); }} /></label>
         </div>
       )}
+      {chunkFor && <ChunkDialog rec={chunkFor} onClose={() => setChunkFor(null)} />}
+      <OlderRecordings onChanged={() => setPage(0)} />
       <div className="libmeta">
         <span className="muted small">Sort by</span>
         <div className="seg">{sortBtn("date", "Date")}{sortBtn("name", "Name")}{sortBtn("size", "Size")}</div>
@@ -147,7 +163,7 @@ export default function Library() {
 
       {view === "list" ? (
         <table className="grid">
-          <thead><tr><th scope="col">Recording</th><th scope="col">Location</th><th scope="col">Recorded</th><th scope="col">Duration</th><th scope="col">Size</th><th scope="col">Format</th><th scope="col">Start TC</th><th scope="col">Status</th><th scope="col">Preview</th></tr></thead>
+          <thead><tr><th scope="col">Recording</th><th scope="col">Location</th><th scope="col">Recorded</th><th scope="col">Duration</th><th scope="col">Size</th><th scope="col">Format</th><th scope="col">Start TC</th><th scope="col">Status</th><th scope="col">Preview</th><th scope="col">Player</th></tr></thead>
           <tbody>
             {data.items.map((r) => (
               <tr key={r.id} className={r.state === "COMPLETE" ? "click" : "dim"} tabIndex={r.state === "COMPLETE" ? 0 : undefined} onKeyDown={onKey(r)} onFocus={() => prefetch(r)} onBlur={cancelPrefetch} onMouseEnter={() => prefetch(r)} onMouseLeave={cancelPrefetch} onClick={() => r.state === "COMPLETE" && nav(`/rec/${r.id}`)} title={r.state_reasons?.join("; ")}>
@@ -160,10 +176,11 @@ export default function Library() {
                 <td className="mono nw">{r.start_tc || "-"}</td>
                 <td><span className={`badge ${BADGE[r.state]}`}>{LABEL[r.state]}</span>{r.state !== "COMPLETE" && <div className="muted small">{r.state_reasons?.[0]}</div>}</td>
                 <td>{r.state === "COMPLETE" ? <span className={`badge ${r.proxy_status === "ready" ? "ok" : r.proxy_status === "failed" ? "bad" : r.proxy_status === "none" ? "muted" : "warn"}`}>{PROXY_LABEL[r.proxy_status] || r.proxy_status}</span> : ""}</td>
+                <td>{r.state === "COMPLETE" ? <button className="ghost" onClick={(e) => { e.stopPropagation(); openInPlayer(r.id, setErr); }} title="Open the original file in VLC to find the clip times">Open in player</button> : ""}{r.state === "COMPLETE" ? <button className="ghost" style={{ marginLeft: 6 }} onClick={(e) => { e.stopPropagation(); setChunkFor(r); }} title="Prepare only the part you need">Quick clip</button> : ""}</td>
               </tr>
             ))}
-            {!loaded && <SkelRows rows={8} cols={9} />}
-            {loaded && !data.items.length && <tr><td colSpan={9}>{empty}</td></tr>}
+            {!loaded && <SkelRows rows={8} cols={10} />}
+            {loaded && !data.items.length && <tr><td colSpan={10}>{empty}</td></tr>}
           </tbody>
         </table>
       ) : (

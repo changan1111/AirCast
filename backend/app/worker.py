@@ -47,7 +47,7 @@ class Cancelled(Exception):
 
 def rec_info(r):
     return {"video": {"fps": "%d/%d" % (r["fps_num"], r["fps_den"]), "width": r["width"], "height": r["height"],
-                      "sar": r["sar"] or "1"},
+                      "sar": r["sar"] or "1", "codec": r.get("codec")},
             "audio": r["audio"] or [], "interlaced": bool(r["interlaced"])}
 
 
@@ -81,7 +81,22 @@ def _classify(res):
 
 
 # ------------------------------------------------------------------ proxy
+def _drop_chunks(c, rid, only_inside=None, keep_id=None):
+    """Delete chunk previews of a recording (rows and files). only_inside=(start, end): just those lying fully inside that range."""
+    q, args = "SELECT id, path, start_frame, n_frames FROM recording_chunks WHERE recording_id=%s", [rid]
+    if keep_id is not None:
+        q += " AND id<>%s"
+        args.append(keep_id)
+    for r in c.execute(q, args).fetchall():
+        if only_inside and not (r["start_frame"] >= only_inside[0] and r["start_frame"] + r["n_frames"] <= only_inside[1]):
+            continue
+        _rm(r["path"] or "")
+        c.execute("DELETE FROM recording_chunks WHERE id=%s", (r["id"],))
+
+
 def handle_proxy(job):
+    if job["payload"].get("chunk_id"):
+        return handle_chunk(job)
     s = get_settings()
     rid = job["payload"]["recording_id"]
     with db.conn() as c:
@@ -119,12 +134,87 @@ def handle_proxy(job):
         os.replace(str(tmp), str(final))
         c.execute("UPDATE recordings SET proxy_status='ready', proxy_path=%s, proxy_error=NULL, n_frames=%s, "
                   "n_frames_source='decoded', updated_at=now() WHERE id=%s", (str(final), res.frames, rid))
+        _drop_chunks(c, rid)                     # the full preview replaces any chunk previews
         if expected and res.frames != expected:
             c.execute("INSERT INTO recording_events(recording_id, kind, detail) VALUES (%s,'FRAME_COUNT_CORRECTED',%s)",
                       (rid, "container said %d frames, full decode produced %d" % (expected, res.frames)))
         c.execute("INSERT INTO recording_events(recording_id, kind, detail) VALUES (%s,'PROXY_READY',%s)",
                   (rid, "proxy ready: %d frames, %.1fx real time" % (res.frames, (rec["duration_s"] or 0) / max(res.elapsed, 0.01))))
     return {"frames": res.frames, "elapsed_s": round(res.elapsed, 1)}
+
+
+def handle_chunk(job):
+    """Preview of one part of a recording. Several can exist for the same recording."""
+    s = get_settings()
+    cid = job["payload"]["chunk_id"]
+    try:
+        with db.conn() as c:
+            ch = c.execute("SELECT * FROM recording_chunks WHERE id=%s", (cid,)).fetchone()
+            if not ch:
+                return {"skipped": "chunk no longer wanted"}
+            rec = c.execute("SELECT * FROM recordings WHERE id=%s", (ch["recording_id"],)).fetchone()
+            if not rec or rec["state"] != "COMPLETE" or rec["generation"] != ch["generation"]:
+                c.execute("DELETE FROM recording_chunks WHERE id=%s", (cid,))
+                return {"skipped": "recording changed"}
+            if rec["proxy_status"] == "ready" and rec["proxy_path"] and os.path.exists(rec["proxy_path"]):
+                c.execute("DELETE FROM recording_chunks WHERE id=%s", (cid,))
+                return {"skipped": "the full preview is already ready"}
+            c.execute("UPDATE recording_chunks SET status='processing', error=NULL WHERE id=%s", (cid,))
+        w0, wn, rid, gen = ch["start_frame"], ch["n_frames"], rec["id"], rec["generation"]
+        if not disk_ok(2.0):
+            raise Retryable("insufficient free disk space (< %.0f GB free)" % s.min_free_gb)
+        src = _source_path(rec["rel_path"])
+        if not src.exists():
+            raise Retryable("source file not reachable on the NAS")
+        s.ensure_dirs()
+        tmp = s.tmp_dir / ("chunk_%d_%d.mp4.part" % (rid, cid))
+        final = s.proxies_dir / ("%d_%d_c%d.mp4" % (rid, gen, cid))
+        cmd = clipper.build_proxy_cmd(s.ffmpeg, ffmpeg_version_major_minor(s.ffmpeg), str(src), tmp, rec_info(rec),
+                                      s.proxy_height, s.proxy_crf, s.audio_mode, preset=s.proxy_preset,
+                                      audio_kbps=s.proxy_audio_kbps, audio_ch=s.proxy_audio_channels, lowres=s.proxy_lowres,
+                                      start_frame=w0, n_frames=wn)
+        res = run_ffmpeg(cmd, wn, _hb(job["id"]), _cancel_check(job["id"]))
+        if res.cancelled:
+            _rm(tmp)
+            raise Cancelled()
+        if res.rc != 0:
+            _rm(tmp)
+            _classify(res)
+        if res.frames != wn:       # a chunk must hold exactly the frames asked for, or its times would not line up with the original
+            _rm(tmp)
+            raise Fatal("chunk preview came out with %d frames instead of %d; use the full recording" % (res.frames, wn))
+        with db.conn() as c:
+            cur = c.execute("SELECT generation FROM recordings WHERE id=%s", (rid,)).fetchone()
+            if not cur or cur["generation"] != gen or not c.execute("SELECT 1 FROM recording_chunks WHERE id=%s", (cid,)).fetchone():
+                _rm(tmp)
+                return {"skipped": "source changed or chunk no longer wanted"}
+            os.replace(str(tmp), str(final))
+            c.execute("UPDATE recording_chunks SET status='ready', path=%s, error=NULL, last_used_at=now() WHERE id=%s", (str(final), cid))
+            _drop_chunks(c, rid, only_inside=(w0, w0 + wn), keep_id=cid)        # smaller chunks this one now contains
+            fps = (rec["fps_num"] / rec["fps_den"]) or 25
+            c.execute("INSERT INTO recording_events(recording_id, kind, detail) VALUES (%s,'PROXY_READY',%s)",
+                      (rid, "chunk preview ready: frames %d-%d, %.1fx real time" % (w0, w0 + wn - 1, (wn / fps) / max(res.elapsed, 0.01))))
+        return {"frames": res.frames, "elapsed_s": round(res.elapsed, 1), "chunk": [w0, wn]}
+    except Retryable:
+        with db.conn() as c:
+            c.execute("UPDATE recording_chunks SET status='queued' WHERE id=%s AND status='processing'", (cid,))
+        raise
+    except Exception as e:
+        with db.conn() as c:
+            c.execute("UPDATE recording_chunks SET status='failed', error=%s WHERE id=%s AND status<>'ready'", (str(e)[:300], cid))
+        raise
+
+
+def _edge_ref(rec, frame):
+    """Where a frame of this recording can be found in its preview: (file, position inside the file), or None."""
+    if rec["proxy_status"] == "ready" and rec["proxy_path"] and os.path.exists(rec["proxy_path"]):
+        return rec["proxy_path"], frame
+    with db.conn() as c:
+        ch = c.execute("SELECT path, start_frame FROM recording_chunks WHERE recording_id=%s AND generation=%s AND status='ready' "
+                       "AND start_frame<=%s AND start_frame+n_frames>%s ORDER BY id DESC LIMIT 1", (rec["id"], rec["generation"], frame, frame)).fetchone()
+    if ch and ch["path"] and os.path.exists(ch["path"]):
+        return ch["path"], frame - ch["start_frame"]
+    return None
 
 
 # ------------------------------------------------------------------ export
@@ -433,10 +523,12 @@ def handle_export(job):
     if s.verify_edges and not probs:
         first = last = None
         r0, r1 = recs[0], recs[-1]
-        if r0["proxy_path"] and os.path.exists(r0["proxy_path"]):
-            first = {"proxy": r0["proxy_path"], "idx": segs_db[0]["local_in"], "fps": fps}
-        if r1["proxy_path"] and os.path.exists(r1["proxy_path"]):
-            last = {"proxy": r1["proxy_path"], "idx": segs_db[-1]["local_in"] + segs_db[-1]["n_frames"] - 1, "fps": fps}
+        ref0 = _edge_ref(r0, segs_db[0]["local_in"])
+        ref1 = _edge_ref(r1, segs_db[-1]["local_in"] + segs_db[-1]["n_frames"] - 1)
+        if ref0:
+            first = {"proxy": ref0[0], "idx": ref0[1], "fps": fps}
+        if ref1:
+            last = {"proxy": ref1[0], "idx": ref1[1], "fps": fps}
         edge = edges.verify_edges(s.ffmpeg, str(tmp), fps, ex["preset"], ex["crop_pos"], first, last, (W, H),
                                   first_pos=intro_n, last_pos=intro_n + ex["n_frames"] - 1)
         for k, v in edge.items():
@@ -617,7 +709,9 @@ def run_job(job):
         with db.conn() as c:
             jobs.mark_cancelled(c, job["id"])
             _finish_export_state(c, job, "cancelled")
-            if job["type"] == "proxy":
+            if job["type"] == "proxy" and job["payload"].get("chunk_id"):
+                c.execute("DELETE FROM recording_chunks WHERE id=%s AND status<>'ready'", (job["payload"]["chunk_id"],))
+            elif job["type"] == "proxy":
                 c.execute("UPDATE recordings SET proxy_status='none' WHERE id=%s AND proxy_status='processing'", (job["payload"]["recording_id"],))
     except Retryable as e:
         with db.conn() as c:
@@ -649,7 +743,9 @@ def _publication_failed(c, job, err):
 
 
 def _proxy_failed(c, job, err):
-    if job["type"] == "proxy":
+    if job["type"] == "proxy" and job["payload"].get("chunk_id"):
+        c.execute("UPDATE recording_chunks SET status='failed', error=%s WHERE id=%s AND status<>'ready'", (err[:300], job["payload"]["chunk_id"]))
+    elif job["type"] == "proxy":
         c.execute("UPDATE recordings SET proxy_status='failed', proxy_error=%s WHERE id=%s",
                   (err[:300], job["payload"]["recording_id"]))
 
@@ -694,6 +790,8 @@ def _maintenance(stop):
                 if time.time() - last_px > 600:      # every 10 minutes is plenty for disk clean-up
                     last_px = time.time()
                     _expire_proxies(c, s)
+                    _expire_chunks(c, s)
+                    _expire_index(c, s)
         except Exception:
             log.exception("maintenance failed")
         stop.wait(15)
@@ -732,6 +830,45 @@ def _expire_proxies(c, s):
                   (r["id"], "preview not opened for %d days; it is rebuilt when someone opens the recording" % s.proxy_keep_days))
     if rows:
         log.info("removed %d unused preview file(s)", len(rows))
+
+
+def _expire_chunks(c, s):
+    """Delete chunk previews not opened for proxy_keep_days, and ones whose source file has since changed."""
+    if c.execute("SELECT 1 FROM jobs WHERE type='export' AND state IN ('queued','running') LIMIT 1").fetchone():
+        return
+    q = ("SELECT ch.id, ch.path FROM recording_chunks ch JOIN recordings r ON r.id=ch.recording_id "
+         "WHERE ch.generation <> r.generation" + (" OR COALESCE(ch.last_used_at, ch.created_at) < now() - make_interval(days => %d)" % int(s.proxy_keep_days) if s.proxy_keep_days > 0 else ""))
+    rows = c.execute(q).fetchall()
+    for r in rows:
+        _rm(r["path"] or "")
+        c.execute("DELETE FROM recording_chunks WHERE id=%s", (r["id"],))
+    if rows:
+        log.info("removed %d unused chunk preview(s)", len(rows))
+
+
+def _expire_index(c, s):
+    """Keep only today and the previous days of the index window. An expired recording leaves AirCast (its entry, preview file and
+    thumbnails); the original MXF on the NAS is never touched. Clips and exports made from it stay (their link is cleared).
+    Recordings an editor pulled in by hand (pinned) stay until removed by hand."""
+    from .services_indexer import index_cutoff
+    cutoff = index_cutoff(s)
+    if cutoff is None:
+        return
+    if c.execute("SELECT 1 FROM jobs WHERE type='export' AND state IN ('queued','running') LIMIT 1").fetchone():
+        return                                  # an export in progress may still read a recording; try again in 10 minutes
+    rows = c.execute("SELECT id, proxy_path, generation FROM recordings WHERE recorded_at < %s AND NOT pinned", (cutoff,)).fetchall()
+    if not rows:
+        return
+    ids = [r["id"] for r in rows]
+    c.execute("DELETE FROM jobs WHERE type='proxy' AND state='queued' AND (payload->>'recording_id')::bigint = ANY(%s)", (ids,))
+    for r in c.execute("SELECT path FROM recording_chunks WHERE recording_id = ANY(%s)", (ids,)).fetchall():
+        _rm(r["path"] or "")
+    for r in rows:
+        _rm(r["proxy_path"] or "")
+        for t in s.thumbs_dir.glob("rec-%d-g*.jpg" % r["id"]):
+            _rm(t)
+    c.execute("DELETE FROM recordings WHERE id = ANY(%s)", (ids,))
+    log.info("index window: removed %d recording(s) older than %s from the index (NAS files untouched)", len(ids), cutoff.isoformat())
 
 
 def _expire_exports(c, s):

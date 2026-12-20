@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
-import { listDrafts } from "./drafts";
+import { clearDraft, listDrafts } from "./drafts";
 import { api, hasRole, LicenseInfo } from "./api";
 import { useAuth } from "./auth";
 import Admin from "./pages/Admin";
@@ -149,6 +149,13 @@ export default function App() {
     window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h);
   }, [navOpen]);
   useEffect(() => { const t = pageTitle(loc.pathname); document.title = t ? `${t} · AirCast` : "AirCast · Video Publishing"; }, [loc.pathname]);
+  const [, setDraftTick] = useState(0);
+  useEffect(() => {      // forget "Continue editing" for a recording that no longer exists (it left the index window)
+    if (!user) return;
+    listDrafts().forEach((d) => {
+      api("GET", `/api/recordings/${d.id}`).catch((e: any) => { if (e && e.status === 404) { clearDraft(d.id); setDraftTick((n) => n + 1); } });
+    });
+  }, [user, loc.pathname]);
   const resume = listDrafts().find((d) => loc.pathname !== `/rec/${d.id}`);          // unfinished work in another recording (re-read on every page change)
   if (loading) return <div style={{ padding: 28 }}><PageSkel /></div>;
   if (!user) return <Login />;

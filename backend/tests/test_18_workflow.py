@@ -226,3 +226,32 @@ def test_proxy_lowres_is_optional_and_mpeg2_only():
     on = cmd("mpeg2video", lowres=1)
     assert on[on.index("-lowres") + 1] == "1" and on.index("-lowres") < on.index("-i")   # before the input
     assert "-lowres" not in cmd("h264", lowres=1)                       # other codecs ignore it
+
+
+def test_chunk_proxy_command_reads_only_the_chunk():
+    from app.media import clipper
+    info = {"video": {"codec": "mpeg2video", "fps": "25/1", "width": 1920, "height": 1080, "sar": "1"}, "audio": [], "interlaced": True}
+    c = clipper.build_proxy_cmd("ffmpeg", (7, 0), "in.mxf", "o.mp4", info, 360, 32, lowres=1, start_frame=22500, n_frames=7500)
+    i = c.index("-i")
+    assert c[c.index("-ss") + 1] == "900.000000" and c[c.index("-t") + 1] == "300.000000" and c.index("-ss") < i and c.index("-t") < i
+    assert c[c.index("-lowres") + 1] == "1"
+    full = clipper.build_proxy_cmd("ffmpeg", (7, 0), "in.mxf", "o.mp4", info, 360, 32)
+    assert "-ss" not in full and "-t" not in full and "-lowres" not in full
+
+
+def test_chunk_planner_adds_merges_and_limits():
+    from app.media import chunks as CH
+    fps, n = 25, 45000                                                   # a 30-minute recording
+    ready = [(1, 22500, 7500, "ready")]                                  # 15:00-20:00 is already loaded
+    assert CH.plan(n, fps, 23000, 26000, ready) == {"action": "covered", "chunk_id": 1}
+    near = CH.plan(n, fps, 31000, 34000, ready)                          # 20:40-22:40 is within 2 minutes of it: one bigger chunk
+    assert near["action"] == "build" and (near["start"], near["end"], near["merge_ids"]) == (22500, 34000, [1])
+    far = CH.plan(n, fps, 2000, 5000, ready)                             # far away: a second, separate chunk (the first one stays)
+    assert far["action"] == "build" and far["merge_ids"] == [] and (far["start"], far["end"]) == (2000, 5000)
+    assert CH.plan(n, fps, 2000, 5000, [(2, 1500, 6000, "queued")])["action"] == "pending"
+    for bad in ((0, 40000), (46000, 47000)):          # longer than 20 minutes, and entirely past the end
+        try:
+            CH.plan(n, fps, *bad, [])
+            assert False, "should have been refused"
+        except ValueError:
+            pass

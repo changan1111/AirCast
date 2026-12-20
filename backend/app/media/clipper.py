@@ -267,7 +267,7 @@ def build_export_cmd(ffmpeg, ffver, segments, out, preset="landscape", encode="h
 PROXY_PRESETS = ("ultrafast", "superfast", "veryfast", "faster", "fast", "medium")
 
 
-def build_proxy_cmd(ffmpeg, ffver, src, out, info, height=540, crf=26, audio_mode="auto", sr=48000, deint=None, preset="veryfast", audio_kbps=128, audio_ch=2, lowres=0):
+def build_proxy_cmd(ffmpeg, ffver, src, out, info, height=540, crf=26, audio_mode="auto", sr=48000, deint=None, preset="veryfast", audio_kbps=128, audio_ch=2, lowres=0, start_frame=0, n_frames=None):
     """Browser proxy: same fps, same frame count, 1 s GOP, faststart, progressive."""
     fps = fps_of(info)
     gop = max(1, int(round(float(fps))))
@@ -286,6 +286,14 @@ def build_proxy_cmd(ffmpeg, ffver, src, out, info, height=540, crf=26, audio_mod
     # Half-size decode: only for MPEG-2 (XDCAM) sources, where it is a safe speed-up. Preview only; exports never use it.
     if int(lowres or 0) == 1 and (info["video"].get("codec") or "").lower() == "mpeg2video":
         cmd += ["-lowres", "1"]
+    if start_frame or n_frames:       # chunk preview: read only this part of the recording (frame numbers are the recording's own, counted from its first frame)
+        fps_f = Fraction(info["video"]["fps"]) if info["video"].get("fps") else None
+        if fps_f is None:
+            raise ValueError("frame rate unknown; cannot build a chunk preview")
+        if start_frame:
+            cmd += ["-ss", "%.6f" % float(Fraction(int(start_frame)) / fps_f)]
+        if n_frames:
+            cmd += ["-t", "%.6f" % float(Fraction(int(n_frames)) / fps_f)]
     cmd += ["-i", str(src), "-filter_complex", graph, "-map", "[v]"]
     if asrc:
         cmd += ["-map", "[a]"]

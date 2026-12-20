@@ -51,10 +51,10 @@ export interface Recording {
   id: number; filename: string; series_key: string; size_bytes: number; recorded_at: string; state: string; state_reasons: string[];
   duration_s: number | null; fps_num: number | null; fps_den: number | null; n_frames: number | null; n_frames_source: string | null;
   width: number | null; height: number | null; codec: string | null; interlaced: boolean | null; start_tc: string | null;
-  tc_drop: boolean | null; proxy_status: string; generation: number; rel_path: string; folder?: string; full_path?: string; events?: { at: string; kind: string; detail: string }[];
+  tc_drop: boolean | null; proxy_status: string; generation: number; rel_path: string; pinned?: boolean; folder?: string; full_path?: string; events?: { at: string; kind: string; detail: string }[];
 }
 
-export interface Chunk { recording_id: number; filename: string; start: number; end: number; n_frames: number; start_tc: string | null; generation: number; proxy_status: string; frames_exact: boolean; proxy_progress?: number | null; proxy_queued?: boolean }
+export interface Chunk { recording_id: number; filename: string; start: number; end: number; n_frames: number; start_tc: string | null; generation: number; proxy_status: string; frames_exact: boolean; proxy_progress?: number | null; proxy_queued?: boolean; full_ready?: boolean; full_building?: boolean; windows?: { id: number; start: number; n: number }[]; windows_building?: boolean }
 export interface Timeline {
   width: number; height: number; sar: string; display_aspect: number;
   fps_num: number; fps_den: number; tc_drop: boolean; has_timecode: boolean; start: number; end: number; frames_per_day: number;

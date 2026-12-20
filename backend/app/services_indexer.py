@@ -33,6 +33,21 @@ def series_key(rel_path, regex):
     return os.path.dirname(rel_path) or "."
 
 
+def index_cutoff(s=None):
+    """Start of the oldest day that stays in the index (midnight in the configured time zone), or None when the window is off."""
+    from datetime import time as dtime, timedelta
+    from zoneinfo import ZoneInfo
+    s = s or get_settings()
+    if s.index_keep_days <= 0:
+        return None
+    try:
+        tz = ZoneInfo(s.timezone)
+    except Exception:
+        tz = None
+    day = datetime.now(tz).date() - timedelta(days=s.index_keep_days - 1)
+    return datetime.combine(day, dtime.min, tzinfo=tz).astimezone(timezone.utc) if tz else datetime.combine(day, dtime.min).astimezone(timezone.utc)
+
+
 def list_files():
     s = get_settings()
     root = str(s.nas_root)
@@ -139,6 +154,7 @@ def scan_once():
         return stats
     root = str(s.nas_root)
     seen_paths = set()
+    cutoff = index_cutoff(s)
     for path in files:
         try:
             st = os.stat(path)
@@ -152,6 +168,8 @@ def scan_once():
             now = datetime.now(timezone.utc)
             mtime_ns = st.st_mtime_ns
             if rec is None:
+                if cutoff and datetime.fromtimestamp(st.st_mtime, timezone.utc) < cutoff:
+                    continue                  # older than the index window: only added when an editor pulls it in by hand
                 r = c.execute(
                     "INSERT INTO recordings(rel_path, filename, series_key, size_bytes, mtime_ns, state, state_reasons, "
                     "recorded_at, last_scan_at) VALUES (%s,%s,%s,%s,%s,'UNSTABLE',%s,%s,now()) RETURNING *",

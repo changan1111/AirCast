@@ -135,7 +135,7 @@ def _plan_stack(c, st, fps, n_a, anchors, not_ready):
         raise HTTPException(422, {"code": "chunk_discontinuity", "message": "bottom clip: " + str(e)})
     for sg in psegs:
         r = ctx["rows"][sg["recording_id"]]
-        if (r["proxy_status"] != "ready" or r["n_frames_source"] != "decoded") and r["filename"] not in not_ready:
+        if not _preview_ok(c, r, sg) and r["filename"] not in not_ready:
             not_ready.append(r["filename"])
     fps_b = Fraction(rb["fps_num"], rb["fps_den"])
     try:
@@ -156,6 +156,19 @@ def _plan_stack(c, st, fps, n_a, anchors, not_ready):
     row["main_frames"], row["b_frames_at_out_rate"], row["a_frames"] = total, nb_out, n_a
     row["clip_a_has_audio"], row["clip_b_has_audio"] = a_has, b_has
     return row, total
+
+
+
+def _preview_ok(c, r, sg):
+    """The preview used to check the export is ready: the whole recording decoded, or chunk previews that cover the piece's first and last frame."""
+    if r["proxy_status"] == "ready" and r["n_frames_source"] == "decoded":
+        return True
+    first, last = sg["local_in"], sg["local_in"] + sg["n_frames"] - 1
+
+    def covered(f):
+        return c.execute("SELECT 1 FROM recording_chunks WHERE recording_id=%s AND generation=%s AND status='ready' "
+                         "AND start_frame<=%s AND start_frame+n_frames>%s LIMIT 1", (r["id"], r["generation"], f, f)).fetchone() is not None
+    return covered(first) and covered(last)
 
 
 @router.post("", status_code=201)
@@ -190,7 +203,7 @@ def build_export(c, user, body: ExportIn, ip=None):
             raise HTTPException(422, {"code": "chunk_discontinuity", "message": tag + str(e)})
         for sg in psegs:
             r = ctx["rows"][sg["recording_id"]]
-            if (r["proxy_status"] != "ready" or r["n_frames_source"] != "decoded") and r["filename"] not in not_ready:
+            if not _preview_ok(c, r, sg) and r["filename"] not in not_ready:
                 not_ready.append(r["filename"])
         fps_i = Fraction(anchor["fps_num"], anchor["fps_den"])
         drop_i, has_tc_i = bool(anchor["tc_drop"]), bool(anchor["start_tc"])

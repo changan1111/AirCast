@@ -2,14 +2,22 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { OkToast } from "../components/Feedback";
 import { PageSkel } from "../components/States";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api, ApiError, BrandingTemplate, Piece, ExportRow, Recording, StackConfig, Timeline } from "../api";
+import { api, ApiError, BrandingTemplate, Chunk, Piece, ExportRow, Recording, StackConfig, Timeline } from "../api";
 import LayoutPicker, { Preset } from "../components/LayoutPicker";
 import StackedPanel, { bFrames, ClipB, ClipBPlayer, DEFAULT_STACK, useClipB } from "../components/StackedPanel";
 import { fmtDuration, framesToTc, fpsValue, tcToAbsolute } from "../timecode";
 import { clearDraft, draftKey } from "../drafts";
+import ChunkDialog from "../components/ChunkDialog";
 
 const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
 
+type Win = { id: number; start: number; n: number };
+/** Parts of a recording that have been prepared one at a time (only used while the whole recording is not ready). */
+const winsOf = (c?: Chunk): Win[] => (c && !c.full_ready ? c.windows || [] : []);
+const nearestWin = (ws: Win[], local: number): Win => ws.reduce((best, w) => {
+  const d = (x: Win) => (local < x.start ? x.start - local : local >= x.start + x.n ? local - (x.start + x.n - 1) : 0);
+  return d(w) < d(best) ? w : best;
+}, ws[0]);
 const PIECES_KEY = "aircast.pieces";   // the piece list survives moving between recordings (kept in this browser tab only)
 const loadPieces = (): Piece[] => { try { return JSON.parse(sessionStorage.getItem(PIECES_KEY) || "[]"); } catch { return []; } };
 
@@ -34,6 +42,7 @@ export default function Editor() {
   const [inF, setIn] = useState<number | null>(d0.inF ?? null);
   const [outF, setOut] = useState<number | null>(d0.outF ?? null); // last INCLUDED frame
   const [playing, setPlaying] = useState(false);
+  const [winMsg, setWinMsg] = useState("");                               // chunk preview: notes such as "outside the loaded chunk"
   const [chunkIdx, setChunkIdx] = useState(0);
   const [preset, setPreset] = useState<Preset>(d0.preset ?? "landscape");
   const [twoClips, setTwoClips] = useState(d0.twoClips ?? true);                  // side layout: one clip + text pane, or two clips + text pane
@@ -98,7 +107,12 @@ export default function Editor() {
           const wantCur = d0.cur;
           const at = typeof wantCur === "number" ? t.chunks.find((c) => wantCur >= c.start && wantCur < c.end) : undefined;      // where the playhead was
           const anchor = at || t.chunks.find((c) => c.recording_id === Number(id)) || t.chunks[0];
-          const startAt = at ? (wantCur as number) : anchor.start;
+          let startAt = at ? (wantCur as number) : anchor.start;
+          const qt = new URLSearchParams(window.location.search).get("t");
+          if (qt !== null && qt !== "" && isFinite(Number(qt)) && Number(qt) >= 0) {          // opened from Quick clip: show that time
+            focusRef.current = anchor.start + Math.round(Number(qt) * (t.fps_num / t.fps_den));
+            startAt = focusRef.current;
+          }
           setCur(startAt); curRef.current = startAt; playheadKnown.current = true;
           setChunkIdx(t.chunks.indexOf(anchor));
           pending.current = { local: startAt - anchor.start, play: false };
@@ -110,14 +124,26 @@ export default function Editor() {
           for (const c of todo) { try { await api("POST", `/api/recordings/${c.recording_id}/proxy`); } catch { /* viewers may not start previews */ } }
           if (todo.length) { try { setTl(await api<Timeline>("GET", `/api/recordings/${id}/timeline`)); } catch { /* next poll will do it */ } }
         }
-      } catch (e: any) { if (alive) setErr(e.message); }
+      } catch (e: any) {
+        if (!alive) return;
+        if (e instanceof ApiError && e.status === 404) {          // the recording left the index (older than the index window): its saved marks can no longer be used
+          clearDraft(id);
+          setErr("This recording is older than the index window and was removed from AirCast (the file on the NAS is untouched). Use \"Older recordings\" in the Library to bring it back.");
+        } else setErr(e.message);
+      }
     };
     load();
-    const iv = setInterval(() => { if (!tlRef.current || tlRef.current.chunks.some((c) => c.proxy_status !== "ready")) load(); }, 4000);
+    const iv = setInterval(() => { if (!tlRef.current || tlRef.current.chunks.some((c) => c.proxy_status !== "ready" || c.windows_building || c.full_building)) load(); }, 4000);
     return () => { alive = false; clearInterval(iv); };
   }, [id]);
 
   const chunk = tl?.chunks[chunkIdx];
+  const [winId, setWinId] = useState<number | null>(null), [showAdd, setShowAdd] = useState(false);
+  const wsNow = winsOf(chunk);
+  const activeWin: Win | null = wsNow.length ? wsNow.find((w) => w.id === winId) || wsNow[0] : null;
+  const activeWinRef = useRef<Win | null>(null); activeWinRef.current = activeWin;
+  const focusRef = useRef<number | null>(null);                       // a time just asked for with Quick clip: go there when its part is ready
+  const winSig = chunk ? `${chunk.full_ready ? "F" : ""}${(chunk.windows || []).map((w) => `${w.id}:${w.start}:${w.n}`).join(",")}` : "";
 
   // ---- "preview is ready" alert: tab title while it is being built; a chime, a banner and (if allowed) a desktop notification when it is done
   const wasPreparing = useRef(false);
@@ -169,28 +195,57 @@ export default function Editor() {
     abs = clamp(Math.round(abs), t.start, t.end - 1);
     const idx = t.chunks.findIndex((c) => abs >= c.start && abs < c.end);
     if (idx < 0) return;
-    const local = abs - t.chunks[idx].start;
+    const ch = t.chunks[idx];
+    const ws = winsOf(ch);
+    let local = abs - ch.start, w: Win | null = null;
+    if (ws.length) {                              // only parts of this recording are loaded: stay inside the nearest one
+      w = nearestWin(ws, local);
+      if (local < w.start || local > w.start + w.n - 1) { local = clamp(local, w.start, w.start + w.n - 1); abs = ch.start + local; setWinMsg("That time is not loaded. Use Add another part."); }
+      else setWinMsg("");
+    }
     setCur(abs);
-    if (idx !== chunkIdxRef.current) { pending.current = { local, play: keepPlaying }; setChunkIdx(idx); }
-    else { const v = vref.current; if (v) { if (!keepPlaying) v.pause(); v.currentTime = (local + 0.5) / (t.fps_num / t.fps_den); } }
+    if (idx !== chunkIdxRef.current || (w && w.id !== activeWinRef.current?.id)) {
+      pending.current = { local, play: keepPlaying };
+      if (w) setWinId(w.id);
+      if (idx !== chunkIdxRef.current) setChunkIdx(idx);
+    } else { const v = vref.current; if (v) { if (!keepPlaying) v.pause(); v.currentTime = Math.max(0, (local - (w?.start || 0) + 0.5) / (t.fps_num / t.fps_den)); } }
   }, []);
 
   const onLoadedMeta = () => {
     const p = pending.current; const v = vref.current; const t = tlRef.current;
-    if (p && v && t) { v.currentTime = (p.local + 0.5) / (t.fps_num / t.fps_den); pending.current = null; if (p.play) v.play().catch(() => {}); }
+    if (p && v && t) { const ps = activeWinRef.current?.start || 0; v.currentTime = Math.max(0, (p.local - ps + 0.5) / (t.fps_num / t.fps_den)); pending.current = null; if (p.play) v.play().catch(() => {}); }
   };
   const onEnded = () => {
     const t = tlRef.current; if (!t) return;
+    if (activeWinRef.current) { setPlaying(false); setWinMsg("End of this loaded part. Click the timeline to go to another part."); return; }
     const next = t.chunks[chunkIdxRef.current + 1];
     if (next) seekAbs(next.start, true); else setPlaying(false);
   };
+
+  // loaded parts changed: go to the part just asked for, or into a loaded part if the playhead is outside all of them
+  useEffect(() => {
+    if (!chunk) return;
+    const ws = winsOf(chunk); if (!ws.length) return;
+    const target = focusRef.current ?? curRef.current;
+    const inside = ws.some((w) => target - chunk.start >= w.start && target - chunk.start < w.start + w.n);
+    if (focusRef.current != null) { if (inside) { const f = focusRef.current; focusRef.current = null; seekAbs(f); } return; }
+    if (!inside) seekAbs(chunk.start + ws[0].start + Math.min(Math.round(30 * fv), Math.floor(ws[0].n / 2)));
+  }, [chunk?.recording_id, winSig]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  // the file behind the video changed (a part was merged, or the whole recording became ready): stay on the same frame
+  const lastSrc = useRef("");
+  useEffect(() => {
+    const key = chunk ? `${chunk.recording_id}-${activeWin?.id ?? "F"}` : "";
+    if (lastSrc.current && key !== lastSrc.current && !pending.current && chunk) pending.current = { local: curRef.current - chunk.start, play: false };
+    lastSrc.current = key;
+  }, [chunk?.recording_id, activeWin?.id]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // exact frame readout while playing/seeking
   useEffect(() => {
     const v = vref.current; if (!v || !chunk) return;
     let stop = false; let handle = 0;
     const apply = (mediaTime: number) => {
-      const local = Math.floor(mediaTime * fv + 1e-3);
+      const local = Math.floor(mediaTime * fv + 1e-3) + (activeWinRef.current?.start || 0);
       const abs = chunk.start + clamp(local, 0, chunk.n_frames - 1);
       if (abs !== curRef.current && !pending.current) setCur(abs);
     };
@@ -203,7 +258,7 @@ export default function Editor() {
     const tu = () => apply(v.currentTime);
     v.addEventListener("timeupdate", tu); v.addEventListener("seeked", tu);
     return () => { v.removeEventListener("timeupdate", tu); v.removeEventListener("seeked", tu); };
-  }, [chunk, fv]);
+  }, [chunk, fv, activeWin?.id]);
 
   const sideLayout = preset === "side" || preset === "sideleft";
   const stackish = preset === "stacked" || sideLayout;          // layouts built in the stacked panel
@@ -340,11 +395,26 @@ export default function Editor() {
   const total = tl.end - tl.start;
   const pct = (a: number) => `${((a - tl.start) / total) * 100}%`;
   const proxyReady = chunk.proxy_status === "ready";
+  const isWin = proxyReady && winsOf(chunk).length > 0;
+  const hms = (sec: number) => { const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), x = Math.floor(sec % 60); return `${h ? h + ":" + String(m).padStart(2, "0") : m}:${String(x).padStart(2, "0")}`; };
+  const reloadTl = async () => { try { setTl(await api<Timeline>("GET", `/api/recordings/${id}/timeline`)); } catch { /* the next poll will */ } };
+  const extendPart = async (dir: -1 | 1) => {
+    if (!activeWin) return;
+    const step = Math.round(120 * fv);
+    const a = dir < 0 ? Math.max(0, activeWin.start - step) : activeWin.start, b = dir > 0 ? Math.min(chunk.n_frames, activeWin.start + activeWin.n + step) : activeWin.start + activeWin.n;
+    if (a === activeWin.start && b === activeWin.start + activeWin.n) { setWinMsg("This part already reaches the end of the recording."); return; }
+    try { await api("POST", `/api/recordings/${chunk.recording_id}/proxy-window`, { start_frame: a, end_frame: b }); setWinMsg(""); await reloadTl(); }
+    catch (e: any) { setWinMsg(e.message); }
+  };
+  const loadFull = async () => {
+    try { await api("POST", `/api/recordings/${chunk.recording_id}/proxy`); setWinMsg(""); await reloadTl(); }
+    catch (e: any) { setWinMsg(e.message); }
+  };
 
   const videoA = (
         <div className="videobox" data-tour="video" style={{ aspectRatio: String(tl.display_aspect || 16 / 9) }}>
           {proxyReady
-            ? <video ref={vref} key={`${chunk.recording_id}-${chunk.generation}`} src={`/api/recordings/${chunk.recording_id}/proxy?g=${chunk.generation}`} preload="auto"
+            ? <video ref={vref} key={`${chunk.recording_id}-${chunk.generation}-${activeWin?.id ?? "full"}`} src={activeWin ? `/api/recordings/${chunk.recording_id}/chunk/${activeWin.id}?g=${chunk.generation}` : `/api/recordings/${chunk.recording_id}/proxy?g=${chunk.generation}`} preload="auto"
                 onLoadedMetadata={onLoadedMeta} onSeeked={drawCrop} onLoadedData={drawCrop} onEnded={onEnded} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onClick={togglePlay} />
             : <div className="novideo preparing">
                 <div>{chunk.proxy_queued ? "Waiting for a free slot to prepare the preview" : "Preparing the preview"} for {chunk.filename}…</div>
@@ -377,6 +447,9 @@ export default function Editor() {
 
       <div className="timeline" data-tour="timeline" role="slider" tabIndex={0} aria-label="Timeline: arrow keys move one frame" aria-valuemin={0} aria-valuemax={total} aria-valuenow={cur - tl.start} aria-valuetext={tc(cur)} ref={barRef} onPointerDown={(e) => { (e.target as HTMLElement).setPointerCapture?.(e.pointerId); scrub(e); }} onPointerMove={(e) => e.buttons === 1 && scrub(e)}>
         {tl.chunks.slice(1).map((c) => <div key={c.recording_id} className="tick" style={{ left: pct(c.start) }} title="chunk boundary" />)}
+        {tl.chunks.flatMap((c) => winsOf(c).map((w) => (
+          <div key={`w${w.id}`} title="loaded part" style={{ position: "absolute", top: 0, bottom: 0, left: pct(c.start + w.start), width: `${(w.n / total) * 100}%`, background: "rgba(60,140,255,.25)", pointerEvents: "none" }} />
+        )))}
         {marksOk && <div className="range" style={{ left: pct(inF!), width: `${((outF! + 1 - inF!) / total) * 100}%` }} />}
         {inF !== null && <div className="mark in" style={{ left: pct(inF) }} />}
         {outF !== null && <div className="mark out" style={{ left: pct(outF + 1) }} />}
@@ -402,6 +475,19 @@ export default function Editor() {
       {tl.warnings.map((w, i) => <div key={i} className="warnbox">⚠ {w.side === "before" ? "Previous" : "Next"} recording is not continuous with this one: {w.message}. Clips cannot cross that point.</div>)}
       {!tl.has_timecode && <div className="warnbox">This recording has no timecode; times shown are relative to the start of the file and chunk continuity cannot be verified.</div>}
       {readyNote && <div className="okbox">✔ Preview is ready. You can now mark In and Out.</div>}
+      {(isWin || chunk.windows_building) && !chunk.full_ready && (
+        <div role="status" style={{ background: "rgba(60,140,255,.12)", border: "1px solid rgba(60,140,255,.35)", borderRadius: 8, padding: "8px 12px", margin: "8px 0", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          <span><b>Loaded parts:</b> {wsNow.map((w) => `${hms(w.start / fv)}–${hms((w.start + w.n) / fv)}`).join("  ·  ") || "none yet"} <span className="muted small">(time from the start of the file)</span></span>
+          <button className="ghost" onClick={() => setShowAdd(true)}>Add another part</button>
+          {activeWin && <button className="ghost" onClick={() => extendPart(-1)}>Extend this part 2 min before</button>}
+          {activeWin && <button className="ghost" onClick={() => extendPart(1)}>Extend this part 2 min after</button>}
+          <button className="ghost" onClick={loadFull} disabled={chunk.full_building} title="Prepare the whole recording instead. This takes longer.">{chunk.full_building ? "Preparing the full recording…" : "Load full recording"}</button>
+          {chunk.windows_building && <span className="muted small">Preparing another part…</span>}
+          {winMsg && <span className="muted small">{winMsg}</span>}
+        </div>
+      )}
+      {showAdd && <ChunkDialog rec={{ id: chunk.recording_id, filename: chunk.filename } as Recording} onClose={() => setShowAdd(false)}
+        onDone={async (s0) => { focusRef.current = chunk.start + Math.round(s0 * fv); setShowAdd(false); await reloadTl(); }} />}
       {notReady.length > 0 && <div className="warnbox">Preview files for {notReady.map((c) => c.filename).join(", ")} are not ready yet (frame counts are verified while they are built). <button onClick={requestProxies}>Prepare now</button></div>}
 
       <LayoutPicker preset={preset} twoClips={twoClips} onPick={(p, two) => { setPreset(p); if (two !== undefined) setTwoClips(two); }} />
