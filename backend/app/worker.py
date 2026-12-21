@@ -21,9 +21,11 @@ from . import services_jobs as jobs
 from .config import get_settings
 from . import branding as branding_mod
 from . import thumbs
-from .media import clipper, edges, probe as P
+from . import activity_log as AL
+from . import services_metrics as MX
+from .media import clipper, edges, parproxy as PP, probe as P, promote as PR
 from .media import stacked as stacked_mod
-from .media.ffrun import ffmpeg_version_major_minor, run_ffmpeg
+from .media.ffrun import FFResult, ffmpeg_version_major_minor, run_ffmpeg
 from .services_storage import disk_ok, free_gb, nas_is_writable
 
 log = logging.getLogger("aircast.worker")
@@ -60,10 +62,19 @@ def _source_path(rel):
     return p
 
 
+def _fsize(path):
+    """Size of a finished preview file, for the Metrics tab (None if it cannot be read)."""
+    try:
+        return os.path.getsize(str(path))
+    except OSError:
+        return None
+
+
 def _hb(job_id):
     def cb(progress):
         with db.conn() as c:
             jobs.heartbeat(c, job_id, progress)
+        AL.progress(job_id, progress)
     return cb
 
 
@@ -118,7 +129,32 @@ def handle_proxy(job):
     cmd = clipper.build_proxy_cmd(s.ffmpeg, ffmpeg_version_major_minor(s.ffmpeg), str(src), tmp, rec_info(rec),
                                   s.proxy_height, s.proxy_crf, s.audio_mode, preset=s.proxy_preset,
                                   audio_kbps=s.proxy_audio_kbps, audio_ch=s.proxy_audio_channels, lowres=s.proxy_lowres)
-    res = run_ffmpeg(cmd, rec["n_frames"], _hb(job["id"]), _cancel_check(job["id"]))
+    res, via_capture, parallel_used = None, False, False
+    if s.live_promote_proxy:
+        # a recording that was captured while it was written already has its preview: join the parts (seconds) instead of decoding the original again
+        t_p = time.time()
+        try:
+            n_p = PR.promote(s.ffmpeg, s.ffprobe, s.live_dir / str(rid), rec, Fraction(rec["fps_num"], rec["fps_den"]), tmp, s.tmp_dir, "%d_%d" % (rid, gen), s.proxy_audio_kbps)
+            res, via_capture = FFResult(0, "", n_p, False, time.time() - t_p), True
+        except PR.Skip as e:
+            log.info("recording %s: the live capture is not used as the preview (%s); building from the original", rid, e)
+        except Exception:
+            log.exception("recording %s: joining the live capture failed; building from the original", rid)
+            _rm(tmp)
+    fpsf = (rec["fps_num"] / rec["fps_den"]) if rec["fps_num"] and rec["fps_den"] else 0
+    if res is None and PP.worth_it(rec["n_frames"], fpsf, s.proxy_parallel_workers):
+        # several FFmpeg processes, each making one part of the recording (see media/parproxy.py); any doubt about the result -> None -> single build below
+        try:
+            res = PP.build(s.ffmpeg, s.ffprobe, ffmpeg_version_major_minor(s.ffmpeg), str(src), tmp, rec_info(rec), rec["n_frames"], str(s.tmp_dir),
+                           "%d_%d" % (rid, gen), s.proxy_parallel_workers, s.proxy_height, s.proxy_crf, s.proxy_preset, s.audio_mode,
+                           audio_kbps=s.proxy_audio_kbps, audio_ch=s.proxy_audio_channels, lowres=s.proxy_lowres,
+                           on_progress=_hb(job["id"]), should_cancel=_cancel_check(job["id"]), log=log.warning, nice=s.background_nice)
+        except Exception:
+            log.exception("parallel proxy failed for recording %s; using the single-process build", rid)
+            res = None
+        parallel_used = res is not None
+    if res is None:
+        res = run_ffmpeg(cmd, rec["n_frames"], _hb(job["id"]), _cancel_check(job["id"]), nice=s.background_nice)    # lower priority than preview windows
     if res.cancelled:
         _rm(tmp)
         raise Cancelled()
@@ -139,8 +175,10 @@ def handle_proxy(job):
             c.execute("INSERT INTO recording_events(recording_id, kind, detail) VALUES (%s,'FRAME_COUNT_CORRECTED',%s)",
                       (rid, "container said %d frames, full decode produced %d" % (expected, res.frames)))
         c.execute("INSERT INTO recording_events(recording_id, kind, detail) VALUES (%s,'PROXY_READY',%s)",
-                  (rid, "proxy ready: %d frames, %.1fx real time" % (res.frames, (rec["duration_s"] or 0) / max(res.elapsed, 0.01))))
-    return {"frames": res.frames, "elapsed_s": round(res.elapsed, 1)}
+                  (rid, ("preview ready from the live capture: %d frames, joined in %.0f s" % (res.frames, res.elapsed)) if via_capture else
+                   "proxy ready: %d frames, %.1fx real time" % (res.frames, (rec["duration_s"] or 0) / max(res.elapsed, 0.01))))
+    return {"frames": res.frames, "elapsed_s": round(res.elapsed, 1), "from_live_capture": via_capture, "proxy_bytes": _fsize(final),
+            "method": "live capture" if via_capture else ("parallel x%d" % s.proxy_parallel_workers if parallel_used else "single")}
 
 
 def handle_chunk(job):
@@ -170,7 +208,7 @@ def handle_chunk(job):
         tmp = s.tmp_dir / ("chunk_%d_%d.mp4.part" % (rid, cid))
         final = s.proxies_dir / ("%d_%d_c%d.mp4" % (rid, gen, cid))
         cmd = clipper.build_proxy_cmd(s.ffmpeg, ffmpeg_version_major_minor(s.ffmpeg), str(src), tmp, rec_info(rec),
-                                      s.proxy_height, s.proxy_crf, s.audio_mode, preset=s.proxy_preset,
+                                      s.proxy_height, s.proxy_crf, s.audio_mode, preset=s.chunk_preset,
                                       audio_kbps=s.proxy_audio_kbps, audio_ch=s.proxy_audio_channels, lowres=s.proxy_lowres,
                                       start_frame=w0, n_frames=wn)
         res = run_ffmpeg(cmd, wn, _hb(job["id"]), _cancel_check(job["id"]))
@@ -194,7 +232,7 @@ def handle_chunk(job):
             fps = (rec["fps_num"] / rec["fps_den"]) or 25
             c.execute("INSERT INTO recording_events(recording_id, kind, detail) VALUES (%s,'PROXY_READY',%s)",
                       (rid, "chunk preview ready: frames %d-%d, %.1fx real time" % (w0, w0 + wn - 1, (wn / fps) / max(res.elapsed, 0.01))))
-        return {"frames": res.frames, "elapsed_s": round(res.elapsed, 1), "chunk": [w0, wn]}
+        return {"frames": res.frames, "elapsed_s": round(res.elapsed, 1), "chunk": [w0, wn], "proxy_bytes": _fsize(final), "method": "window"}
     except Retryable:
         with db.conn() as c:
             c.execute("UPDATE recording_chunks SET status='queued' WHERE id=%s AND status='processing'", (cid,))
@@ -680,6 +718,11 @@ def _capture_pass(job, s, src, out, head, mode, want, ffver):
         log.warning("live capture of %s: %s. Switching to the re-encoded capture", src.name, fallback)
         return "fallback"
     LP.update_frames(out, s.ffprobe, mode)
+    try:                                   # lets the preview job know the capture saw the whole file (media/promote.py checks this before using it)
+        meta["ended_at"], meta["src_size"] = time.time(), os.stat(str(src)).st_size
+        (out / "meta.json").write_text(_json.dumps(meta))
+    except OSError:
+        pass
     n = len(LP.parse_list((out / "segments.csv").read_text() if (out / "segments.csv").exists() else ""))
     if n == 0 and proc.returncode not in (0, None):
         tail = (out / "ffmpeg.log").read_text(errors="replace")[-300:].strip()
@@ -698,14 +741,23 @@ def _finish_export_state(c, job, state, error=None):
 
 def run_job(job):
     h = HANDLERS[job["type"]]
+    ctx = AL.begin(job, db)                   # preview jobs only: the activity log (data/logs/proxy_activity.log)
+    mx = MX.proxy_begin(job, WORKER_ID)       # preview jobs only: the Metrics tab (queue wait, start, end, size)
     try:
         result = h(job)
         with db.conn() as c:
             jobs.succeed(c, job["id"], result)
+        r = result if isinstance(result, dict) else {}
+        AL.end(ctx, "DONE", frames=r.get("frames"), method=r.get("method"))
+        MX.proxy_end(mx, "succeeded", r)
     except Deferred as e:
+        AL.end(ctx, "DEFER", note=str(e))
+        MX.proxy_end(mx, "deferred", error=str(e))
         with db.conn() as c:
             jobs.defer(c, job["id"], e.seconds, str(e))
     except Cancelled:
+        AL.end(ctx, "CANCEL")
+        MX.proxy_end(mx, "cancelled")
         with db.conn() as c:
             jobs.mark_cancelled(c, job["id"])
             _finish_export_state(c, job, "cancelled")
@@ -716,6 +768,8 @@ def run_job(job):
     except Retryable as e:
         with db.conn() as c:
             outcome = jobs.fail(c, job["id"], str(e), True)
+            AL.end(ctx, "FAIL" if outcome == "failed" else "RETRY", error=str(e))
+            MX.proxy_end(mx, "failed" if outcome == "failed" else "retry", error=str(e))
             if outcome == "failed":
                 _finish_export_state(c, job, "failed", str(e))
                 _proxy_failed(c, job, str(e))
@@ -723,12 +777,16 @@ def run_job(job):
             else:
                 _finish_export_state(c, job, "queued", "will retry: " + str(e))
     except Fatal as e:
+        AL.end(ctx, "FAIL", error=str(e))
+        MX.proxy_end(mx, "failed", error=str(e))
         with db.conn() as c:
             jobs.fail(c, job["id"], str(e), False)
             _finish_export_state(c, job, "failed", str(e))
             _proxy_failed(c, job, str(e))
     except Exception as e:      # noqa
         log.exception("job %s crashed", job["id"])
+        AL.end(ctx, "FAIL", error="internal error: %s" % e)
+        MX.proxy_end(mx, "failed", error="internal error: %s" % e)
         with db.conn() as c:
             jobs.fail(c, job["id"], "internal error: %s" % e, False)
             _finish_export_state(c, job, "failed", "internal error: %s" % e)
@@ -750,11 +808,11 @@ def _proxy_failed(c, job, err):
                   (err[:300], job["payload"]["recording_id"]))
 
 
-def _loop(stop, only=None):
+def _loop(stop, only=None, chunks_only=False):
     while not stop.is_set():
         try:
             with db.conn() as c:
-                job = jobs.claim(c, WORKER_ID, only)
+                job = jobs.claim(c, WORKER_ID, only, chunks_only)
         except Exception:
             log.exception("claim failed")
             stop.wait(3)
@@ -789,9 +847,16 @@ def _maintenance(stop):
                 _expire_live(c, s)
                 if time.time() - last_px > 600:      # every 10 minutes is plenty for disk clean-up
                     last_px = time.time()
+                    try:
+                        from .media import strip as _strip      # picture strip / waveform / skim video not used for strip_keep_days
+                        _strip.expire(s.thumbs_dir, s.strip_keep_days, {x["id"] for x in c.execute("SELECT id FROM recordings").fetchall()})
+                    except Exception:
+                        log.exception("cleaning the picture strip cache failed")
                     _expire_proxies(c, s)
                     _expire_chunks(c, s)
                     _expire_index(c, s)
+                    MX.backfill_sizes(c)                 # Metrics tab: sizes of previews made before it existed
+                    MX.purge(c, s.metrics_keep_days)
         except Exception:
             log.exception("maintenance failed")
         stop.wait(15)
@@ -890,6 +955,7 @@ def main():
                   "AIRCAST_NAS_REQUIRE_READONLY=false for development.", s.nas_root)
         sys.exit(2)
     s.ensure_dirs()
+    AL.write("WORKER_START", pid=os.getpid(), host=HOST)       # anything still "in progress" in the log before this line was interrupted
     for f in s.tmp_dir.glob("*.part"):
         _rm(f)
     with db.conn() as c:
@@ -899,9 +965,11 @@ def main():
             c.execute("UPDATE exports SET state='queued' WHERE state='running' AND job_id IN (SELECT id FROM jobs WHERE state='queued')")
             c.execute("UPDATE publications SET state='queued' WHERE state='running' AND job_id IN (SELECT id FROM jobs WHERE state='queued')")
             c.execute("UPDATE recordings SET proxy_status='queued' WHERE proxy_status='processing'")
+        MX.proxy_interrupted(c, HOST)             # Metrics tab: a run this host left unfinished before the restart
     stop = threading.Event()
     ths = [threading.Thread(target=_maintenance, args=(stop,), daemon=True)]
     ths += [threading.Thread(target=_loop, args=(stop,), daemon=True) for _ in range(max(1, s.max_concurrent_ffmpeg))]
+    ths += [threading.Thread(target=_loop, args=(stop, None, True), daemon=True) for _ in range(max(0, s.preview_threads))]     # preview windows only
     if s.live_preview_enabled:
         ths += [threading.Thread(target=_loop, args=(stop, ["livepreview"]), daemon=True) for _ in range(max(1, s.live_preview_max))]
     from .publishing import metrics as pub_metrics          # reads views/likes back from the platforms (own thread: slow web calls)

@@ -8,6 +8,7 @@ import StackedPanel, { bFrames, ClipB, ClipBPlayer, DEFAULT_STACK, useClipB } fr
 import { fmtDuration, framesToTc, fpsValue, tcToAbsolute } from "../timecode";
 import { clearDraft, draftKey } from "../drafts";
 import ChunkDialog from "../components/ChunkDialog";
+import FrameStrip from "../components/FrameStrip";
 
 const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
 
@@ -139,6 +140,9 @@ export default function Editor() {
   const boxRef = useRef<HTMLDivElement>(null);
   const viewWin = tl && chunk && zoomLoaded && activeWin ? { a: chunk.start + activeWin.start, n: activeWin.n } : null;
   const activeWinRef = useRef<Win | null>(null); activeWinRef.current = activeWin;
+  const pickRef = useRef<((abs: number) => void) | null>(null);      // asks for a preview part around a time that is not loaded yet
+  const lastAsk = useRef({ t: 0, local: -1e9 });
+  const wasPlaying = useRef(false);                                  // was the video playing when its source was swapped (part -> full recording)?
   const focusRef = useRef<number | null>(null);                       // a time just asked for with Quick clip: go there when its part is ready
   const winSig = chunk ? `${chunk.full_ready ? "F" : ""}${(chunk.windows || []).map((w) => `${w.id}:${w.start}:${w.n}`).join(",")}` : "";
 
@@ -197,7 +201,7 @@ export default function Editor() {
     let local = abs - ch.start, w: Win | null = null;
     if (ws.length) {                              // only parts of this recording are loaded: stay inside the nearest one
       w = nearestWin(ws, local);
-      if (local < w.start || local > w.start + w.n - 1) { local = clamp(local, w.start, w.start + w.n - 1); abs = ch.start + local; setWinMsg("That time is not loaded. Use Add another part."); }
+      if (local < w.start || local > w.start + w.n - 1) { const want = abs; local = clamp(local, w.start, w.start + w.n - 1); abs = ch.start + local; setWinMsg("Preparing a preview there. It starts as soon as it is ready."); pickRef.current?.(want); }
       else setWinMsg("");
     }
     setCur(abs);
@@ -233,9 +237,34 @@ export default function Editor() {
   const lastSrc = useRef("");
   useEffect(() => {
     const key = chunk ? `${chunk.recording_id}-${activeWin?.id ?? "F"}` : "";
-    if (lastSrc.current && key !== lastSrc.current && !pending.current && chunk) pending.current = { local: curRef.current - chunk.start, play: false };
+    if (lastSrc.current && key !== lastSrc.current && !pending.current && chunk) pending.current = { local: curRef.current - chunk.start, play: wasPlaying.current };
     lastSrc.current = key;
   }, [chunk?.recording_id, activeWin?.id]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  // remember whether the video is playing, so a swap to the full recording carries on playing (a removed element also says "pause": ignored)
+  useEffect(() => {
+    const v = vref.current; if (!v) return;
+    const on = () => { wasPlaying.current = true; }, off = () => { if (v.isConnected) wasPlaying.current = false; };
+    v.addEventListener("play", on); v.addEventListener("pause", off); v.addEventListener("ended", off);
+    return () => { v.removeEventListener("play", on); v.removeEventListener("pause", off); v.removeEventListener("ended", off); };
+  }, [chunk?.recording_id, activeWin?.id]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  // opening a recording whose preview is not ready: make a one-minute preview part at the playhead at once (the full preview keeps building behind it)
+  const autoWin = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!chunk) return;
+    const st = chunk.proxy_status;
+    if (st === "ready" || st === "failed" || chunk.full_ready || winsOf(chunk).length || chunk.windows_building) return;
+    const key = `${chunk.recording_id}-${chunk.generation}`;
+    if (autoWin.current.has(key)) return;
+    autoWin.current.add(key);
+    const local = focusRef.current != null ? focusRef.current - chunk.start : Math.max(0, curRef.current - chunk.start);
+    const a = Math.max(0, local - Math.round(20 * fv)), b = Math.min(chunk.n_frames, a + Math.round(60 * fv));
+    (async () => {
+      try { await api("POST", `/api/recordings/${chunk.recording_id}/proxy-window`, { start_frame: a, end_frame: b }); setTl(await api<Timeline>("GET", `/api/recordings/${id}/timeline`)); }
+      catch { /* an approver cannot ask for one: the page works as before */ }
+    })();
+  }, [chunk?.recording_id, chunk?.generation, chunk?.proxy_status]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // exact frame readout while playing/seeking
   useEffect(() => {
@@ -406,6 +435,21 @@ export default function Editor() {
     try { await api("POST", `/api/recordings/${chunk.recording_id}/proxy-window`, { start_frame: a, end_frame: b }); setWinMsg(""); await reloadTl(); }
     catch (e: any) { setWinMsg(e.message); }
   };
+  // a click on the picture strip: go there if a preview covers it, otherwise prepare a one-minute preview around that time first
+  const pickFromStrip = async (abs: number) => {
+    const local = abs - chunk.start;
+    const covered = proxyReady && (chunk.full_ready || winsOf(chunk).some((w) => local >= w.start && local < w.start + w.n));
+    if (covered) { seekAbs(abs); return; }
+    const now = Date.now();
+    if (now - lastAsk.current.t < 3000 && Math.abs(local - lastAsk.current.local) < Math.round(30 * fv)) { focusRef.current = abs; setCur(abs); return; }     // already asked for this place
+    lastAsk.current = { t: now, local };
+    try {
+      const a = Math.max(0, local - Math.round(20 * fv)), b = Math.min(chunk.n_frames, local + Math.round(40 * fv));     // 20 s before, 40 s after: about a minute, so it is ready fast
+      await api("POST", `/api/recordings/${chunk.recording_id}/proxy-window`, { start_frame: a, end_frame: b });
+      focusRef.current = abs; setCur(abs); setWinMsg("Preparing a preview around that time. It starts as soon as it is ready."); await reloadTl();
+    } catch (e: any) { setWinMsg(e.message); }
+  };
+  pickRef.current = pickFromStrip;
   const loadFull = async () => {
     try { await api("POST", `/api/recordings/${chunk.recording_id}/proxy`); setWinMsg(""); await reloadTl(); }
     catch (e: any) { setWinMsg(e.message); }
@@ -469,6 +513,8 @@ export default function Editor() {
         </div>
         {viewWin && activeWin && <button className="ghost" disabled={activeWin.start + activeWin.n >= chunk.n_frames} onClick={() => extendPart(1)} title="Load 2 more minutes after this part">2 min ▶</button>}
       </div>
+
+      <FrameStrip rid={chunk.recording_id} gen={chunk.generation} startFrame={chunk.start} nFrames={chunk.n_frames} fps={fv} cur={cur} tc={tc} onPick={pickFromStrip} />
 
       <div className="marks" data-tour="marks">
         <div><button onClick={() => setIn(cur)}>Set In (I)</button> <input className="tc mono" value={tcIn} placeholder="HH:MM:SS:FF" onChange={(e) => setTcIn(e.target.value)} onKeyDown={(e) => e.key === "Enter" && commitTc("in", tcIn)} onBlur={() => tcIn && tcIn !== (inF !== null ? tc(inF) : "") && commitTc("in", tcIn)} /> <button disabled={inF === null} onClick={() => inF !== null && seekAbs(inF)} title="Go to In (Q)">Go</button></div>

@@ -20,9 +20,12 @@ def enqueue(c, type_, payload, priority=100, dedupe_key=None, created_by=None, m
 LONG_RUNNING = ["livepreview"]      # follow a growing file for as long as it grows: they get their own worker threads
 
 
-def claim(c, worker_id, only=None):
-    """only=None: any job EXCEPT long-running ones. only=[types]: just those types (the dedicated live-preview threads)."""
+def claim(c, worker_id, only=None, chunks_only=False):
+    """only=None: any job EXCEPT long-running ones. only=[types]: just those types (the dedicated live-preview threads).
+    chunks_only=True: just preview windows (the dedicated preview threads), so a window never waits behind a running full preview."""
     cond = "type = ANY(%s)" if only else "NOT (type = ANY(%s))"
+    if chunks_only:
+        cond += " AND type = 'proxy' AND payload->>'chunk_id' IS NOT NULL"
     return c.execute(
         "UPDATE jobs SET state='running', locked_by=%s, locked_at=now(), heartbeat_at=now(), "
         "started_at=COALESCE(started_at, now()), attempts=attempts+1, progress=0 "

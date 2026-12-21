@@ -107,29 +107,109 @@ def archive_files(date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$"), user=D
     return {"date": date, "items": out}
 
 
-@router.post("/archive/pull")
-def archive_pull(body: PullIn, request: Request, user=Depends(security.require_editor)):
-    """Bring one older recording back into the index. It stays until an editor removes it."""
-    s = get_settings()
+def _pull_in(c, s, rel_path, user, request):
+    """Bring one NAS file into the index by hand (pinned: it stays until an editor removes it). Returns {"id", "already_indexed"}."""
     root = Path(str(s.nas_root)).resolve()
-    full = (root / body.rel_path).resolve()
+    full = (root / rel_path).resolve()
     if root not in full.parents or not full.is_file() or not str(full).lower().endswith(s.extensions):
         raise HTTPException(400, "that file is not a recording on the NAS")
     rel = os.path.relpath(str(full), str(root)).replace("\\", "/")
     st = full.stat()
-    with db.conn() as c:
-        r = c.execute("SELECT id FROM recordings WHERE rel_path=%s FOR UPDATE", (rel,)).fetchone()
-        if r:
-            c.execute("UPDATE recordings SET pinned=true WHERE id=%s", (r["id"],))
-            return {"id": r["id"], "already_indexed": True}
-        r = c.execute(
-            "INSERT INTO recordings(rel_path, filename, series_key, size_bytes, mtime_ns, state, state_reasons, recorded_at, last_scan_at, "
-            "last_change_seen_at, pinned) VALUES (%s,%s,%s,%s,%s,'UNSTABLE',%s,%s,now(), now() - make_interval(secs => %s), true) RETURNING id",
-            (rel, os.path.basename(rel), indexer.series_key(rel, s.series_regex), st.st_size, st.st_mtime_ns,
-             '["pulled in by an editor; being checked"]', datetime.fromtimestamp(st.st_mtime, timezone.utc), s.stable_seconds + 1)).fetchone()
-        indexer._event(c, r["id"], "PULLED_IN", "an older recording was pulled into the index by %s; it stays until removed by hand" % user["username"])
-        audit.log(c, "recording.pulled_in", user=user, target_type="recording", target_id=r["id"], ip=security.client_ip(request))
+    r = c.execute("SELECT id FROM recordings WHERE rel_path=%s FOR UPDATE", (rel,)).fetchone()
+    if r:
+        c.execute("UPDATE recordings SET pinned=true WHERE id=%s", (r["id"],))
+        return {"id": r["id"], "already_indexed": True}
+    r = c.execute(
+        "INSERT INTO recordings(rel_path, filename, series_key, size_bytes, mtime_ns, state, state_reasons, recorded_at, last_scan_at, "
+        "last_change_seen_at, pinned) VALUES (%s,%s,%s,%s,%s,'UNSTABLE',%s,%s,now(), now() - make_interval(secs => %s), true) RETURNING id",
+        (rel, os.path.basename(rel), indexer.series_key(rel, s.series_regex), st.st_size, st.st_mtime_ns,
+         '["pulled in by an editor; being checked"]', datetime.fromtimestamp(st.st_mtime, timezone.utc), s.stable_seconds + 1)).fetchone()
+    from .. import services_metrics
+    services_metrics.index_started(c, r["id"], 1, rel, os.path.basename(rel), st.st_size)
+    indexer._event(c, r["id"], "PULLED_IN", "an older recording was pulled into the index by %s; it stays until removed by hand" % user["username"])
+    audit.log(c, "recording.pulled_in", user=user, target_type="recording", target_id=r["id"], ip=security.client_ip(request))
     return {"id": r["id"], "already_indexed": False}
+
+
+@router.post("/archive/pull")
+def archive_pull(body: PullIn, request: Request, user=Depends(security.require_editor)):
+    """Bring one older recording back into the index. It stays until an editor removes it."""
+    with db.conn() as c:
+        return _pull_in(c, get_settings(), body.rel_path, user, request)
+
+
+@router.get("/mode")
+def index_mode(user=Depends(security.require_user)):
+    """'auto' (new recordings are indexed and previewed by themselves) or 'manual' (only what an editor selects). Set by AIRCAST_INDEX_PROXY_MODE."""
+    return {"mode": "manual" if get_settings().manual_mode else "auto"}
+
+
+_today_cache = {"t": 0.0, "files": None, "day": None}
+
+
+@router.get("/manual/today")
+def manual_today(user=Depends(security.require_editor)):
+    """Manual mode, right pane: EVERY file on the NAS recorded today (indexed or not) with where it stands. Read-only. The NAS listing is kept for 10 s."""
+    import time as _t
+    s = get_settings()
+    tz = _tz(s)
+    day = datetime.now(tz).date().isoformat()
+    if _today_cache["files"] is None or _today_cache["day"] != day or _t.monotonic() - _today_cache["t"] > 10:
+        try:
+            files = indexer.list_files()
+        except OSError:
+            raise HTTPException(503, "the NAS cannot be read right now")
+        root, out = str(s.nas_root), []
+        for path in files:
+            try:
+                st = os.stat(path)
+            except OSError:
+                continue
+            if datetime.fromtimestamp(st.st_mtime, tz).date().isoformat() != day:
+                continue
+            out.append({"rel_path": os.path.relpath(path, root).replace("\\", "/"), "filename": os.path.basename(path), "size_bytes": st.st_size,
+                        "recorded_at": datetime.fromtimestamp(st.st_mtime, timezone.utc).isoformat()})
+        _today_cache.update(t=_t.monotonic(), files=out, day=day)
+    with db.conn() as c:
+        have = {r["rel_path"]: r for r in c.execute("SELECT id, rel_path, state, proxy_status FROM recordings WHERE rel_path = ANY(%s)",
+                                                    ([f["rel_path"] for f in _today_cache["files"]],)).fetchall()}
+    items = []
+    for f in _today_cache["files"]:
+        h = have.get(f["rel_path"])
+        items.append(dict(f, id=h["id"] if h else None, state=h["state"] if h else None, proxy_status=h["proxy_status"] if h else None))
+    items.sort(key=lambda x: x["recorded_at"], reverse=True)
+    return {"mode": "manual" if s.manual_mode else "auto", "day": day, "items": items}
+
+
+class SelectIn(BaseModel):
+    rel_paths: list[str]
+
+
+@router.post("/manual/select")
+def manual_select(body: SelectIn, request: Request, user=Depends(security.require_editor)):
+    """Manual mode: index the chosen files and build their previews (newest first). A file still being checked gets its preview as soon as it is accepted."""
+    s = get_settings()
+    if not s.manual_mode:
+        raise HTTPException(409, "manual mode is off (AIRCAST_INDEX_PROXY_MODE=auto): new recordings are indexed and previewed by themselves")
+    if not body.rel_paths or len(body.rel_paths) > 200:
+        raise HTTPException(400, "choose between 1 and 200 files")
+    out = []
+    for rel in body.rel_paths:
+        try:
+            with db.conn() as c:
+                res = _pull_in(c, s, rel, user, request)
+                rec = c.execute("SELECT id, state, proxy_status, recorded_at FROM recordings WHERE id=%s FOR UPDATE", (res["id"],)).fetchone()
+                if rec["state"] == "COMPLETE" and rec["proxy_status"] in ("none", "failed"):
+                    age = (datetime.now(timezone.utc) - rec["recorded_at"]).total_seconds() / 86400 if rec["recorded_at"] else 0
+                    jobs.enqueue(c, "proxy", {"recording_id": rec["id"]}, priority=60 + min(int(age * 20), 39), dedupe_key="proxy:%d" % rec["id"])
+                    c.execute("UPDATE recordings SET proxy_status='queued', proxy_error=NULL WHERE id=%s", (rec["id"],))
+                    res["proxy"] = "queued"
+                else:
+                    res["proxy"] = "checking the file first" if rec["state"] != "COMPLETE" else rec["proxy_status"]
+            out.append(dict(res, rel_path=rel, ok=True))
+        except HTTPException as e:
+            out.append({"rel_path": rel, "ok": False, "error": e.detail})
+    return {"items": out, "ok": sum(1 for x in out if x["ok"])}
 
 
 @router.delete("/{rid}/pin")
@@ -245,6 +325,7 @@ class ChunkReq(BaseModel):
 
 
 CHUNK_MARGIN_S = 30
+CHUNK_PRIORITY = 30       # a preview window an editor is waiting for runs before a full preview (50), the automatic ones (100+) and the strip/waveform/skim builds
 
 
 @router.post("/{rid}/proxy-window")
@@ -283,7 +364,7 @@ def request_chunk(rid: int, body: ChunkReq, request: Request, user=Depends(secur
             return {"status": "ready" if p["action"] == "covered" else "queued", "chunk_id": p["chunk_id"]}
         cid = c.execute("INSERT INTO recording_chunks(recording_id, generation, start_frame, n_frames) VALUES (%s,%s,%s,%s) RETURNING id",
                         (rid, r["generation"], p["start"], p["end"] - p["start"])).fetchone()["id"]
-        jid, _ = jobs.enqueue(c, "proxy", {"recording_id": rid, "chunk_id": cid}, priority=50, dedupe_key="chunk:%d" % cid, created_by=user["id"])
+        jid, _ = jobs.enqueue(c, "proxy", {"recording_id": rid, "chunk_id": cid}, priority=CHUNK_PRIORITY, dedupe_key="chunk:%d" % cid, created_by=user["id"])
         audit.log(c, "proxy.chunk_requested", user=user, target_type="recording", target_id=rid,
                   detail="frames %d-%d" % (p["start"], p["end"]), ip=security.client_ip(request))
     return {"status": "queued", "job_id": jid, "chunk_id": cid, "start_frame": p["start"], "end_frame": p["end"]}
@@ -334,3 +415,91 @@ def get_thumbnail(rid: int, user=Depends(security.require_user)):
             tmp.unlink(missing_ok=True)
             raise HTTPException(503, "could not make a preview frame yet")
     return FileResponse(out, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
+
+_waiting = {"t": 0.0, "v": False}
+
+
+def _previews_waiting():
+    """True while a preview window is queued or being made. The picture strip, waveform and skim video wait while this is true."""
+    import time as _t
+    if _t.monotonic() - _waiting["t"] < 2:
+        return _waiting["v"]
+    with db.conn() as c:
+        v = c.execute("SELECT 1 FROM jobs WHERE type='proxy' AND state IN ('queued','running') AND payload->>'chunk_id' IS NOT NULL LIMIT 1").fetchone() is not None
+    _waiting["t"], _waiting["v"] = _t.monotonic(), v
+    return v
+
+
+def _strip_source(rid):
+    """(source path on the NAS, duration, generation) of a recording, or an HTTP error."""
+    with db.conn() as c:
+        r = c.execute("SELECT rel_path, duration_s, generation, state FROM recordings WHERE id=%s", (rid,)).fetchone()
+    if not r:
+        raise HTTPException(404, "recording not found")
+    root = Path(str(get_settings().nas_root)).resolve()
+    src = (root / r["rel_path"]).resolve()
+    if root not in src.parents or not src.is_file():
+        raise HTTPException(409, "the file is not reachable on the NAS right now")
+    return src, float(r["duration_s"] or 0), r["generation"]
+
+
+@router.get("/{rid}/strip")
+def get_strip(rid: int, user=Depends(security.require_user)):
+    """A picture every few seconds across the whole recording, for finding a scene fast. Starts building on the first call
+    (a few seconds to about a minute); poll until status is 'ready' (tiles appear as they are made)."""
+    from ..media import strip as ST
+    s = get_settings()
+    src, dur, gen = _strip_source(rid)
+    ST.configure(s.background_ffmpeg_max, s.background_nice)
+    return ST.status(s.ffmpeg, src, rid, gen, dur, s.thumbs_dir, _previews_waiting)
+
+
+@router.get("/{rid}/strip/{i}")
+def get_strip_tile(rid: int, i: int, g: int = Query(0), user=Depends(security.require_user)):
+    from ..media import strip as ST
+    s = get_settings()
+    with db.conn() as c:
+        r = c.execute("SELECT generation FROM recordings WHERE id=%s", (rid,)).fetchone()
+    if not r:
+        raise HTTPException(404, "recording not found")
+    p = ST.tile_path(ST.strip_dir(s.thumbs_dir, rid, r["generation"]), i)
+    if i < 0 or not p.is_file():
+        raise HTTPException(404, "no picture there")
+    return FileResponse(p, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
+
+@router.get("/{rid}/waveform")
+def get_waveform(rid: int, user=Depends(security.require_user)):
+    """Loudness for every second of the recording (0-255), so speech, silence and jingles can be seen on the timeline.
+    status 'none' = the file has no audio. Starts building on the first call; poll until it is not 'building'."""
+    from ..media import strip as ST
+    s = get_settings()
+    src, dur, gen = _strip_source(rid)
+    ST.configure(s.background_ffmpeg_max, s.background_nice)
+    return ST.wave_status(s.ffmpeg, src, rid, gen, s.thumbs_dir, _previews_waiting)
+
+
+@router.get("/{rid}/skim")
+def get_skim(rid: int, user=Depends(security.require_user)):
+    """A tiny (160p, video only) preview for smooth scrubbing, built in parallel in the background. For LOOKING only: its timing can be
+    off by a fraction of a second, so nothing frame-exact uses it. Poll until status is 'ready' (or 'failed')."""
+    from ..media import strip as ST
+    s = get_settings()
+    src, dur, gen = _strip_source(rid)
+    ST.configure(s.background_ffmpeg_max, s.background_nice)
+    return ST.skim_status(s.ffmpeg, src, rid, gen, dur, s.thumbs_dir, _previews_waiting)
+
+
+@router.get("/{rid}/skim/video")
+def get_skim_video(rid: int, g: int = Query(0), user=Depends(security.require_user)):
+    from ..media import strip as ST
+    s = get_settings()
+    with db.conn() as c:
+        r = c.execute("SELECT generation FROM recordings WHERE id=%s", (rid,)).fetchone()
+    if not r:
+        raise HTTPException(404, "recording not found")
+    p = ST.skim_file(ST.strip_dir(s.thumbs_dir, rid, r["generation"]))
+    if not p.is_file():
+        raise HTTPException(409, "the scrub video is not ready")
+    return FileResponse(p, media_type="video/mp4", headers={"Cache-Control": "private, max-age=3600"})

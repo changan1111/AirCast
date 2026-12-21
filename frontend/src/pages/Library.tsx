@@ -7,6 +7,9 @@ import PageHead from "../components/PageHead";
 import Icon from "../components/Icons";
 import OlderRecordings from "../components/OlderRecordings";
 import ChunkDialog from "../components/ChunkDialog";
+import ProxyActivity from "../components/ProxyActivity";
+import ManualPane from "../components/ManualPane";
+import MetricsPanel from "../components/MetricsPanel";
 
 const BADGE: Record<string, string> = { COMPLETE: "ok", UNSTABLE: "warn", INVALID: "bad", INCOMPLETE_SUSPECT: "bad", MISSING: "bad" };
 const LABEL: Record<string, string> = { COMPLETE: "Ready", UNSTABLE: "Still recording", INVALID: "Invalid", INCOMPLETE_SUSPECT: "Incomplete", MISSING: "Missing from NAS" };
@@ -47,7 +50,10 @@ async function openInPlayer(id: number, setErr: (m: string) => void) {
 }
 
 export default function Library() {
+  const [tab, setTab] = useState<"recordings" | "metrics">("recordings");
   const [chunkFor, setChunkFor] = useState<Recording | null>(null);
+  const [manual, setManual] = useState(false);          // AIRCAST_INDEX_PROXY_MODE=manual: pick today's files in the right pane
+  useEffect(() => { api<{ mode: string }>("GET", "/api/recordings/mode").then((m) => setManual(m.mode === "manual")).catch(() => undefined); }, []);
   const nav = useNavigate();
   const [sp] = useSearchParams();
   const startRange = sp.get("range");
@@ -131,9 +137,23 @@ export default function Library() {
     if (g && g.key === k) g.items.push(r); else groups.push({ key: k, title: dayTitle(r.recorded_at), items: [r] });
   }
 
+  const tabs = (
+    <div className="tabs">
+      <button className={tab === "recordings" ? "active" : ""} aria-pressed={tab === "recordings"} onClick={() => setTab("recordings")}>Recordings</button>
+      <button className={tab === "metrics" ? "active" : ""} aria-pressed={tab === "metrics"} onClick={() => setTab("metrics")}>Metrics</button>
+    </div>
+  );
+
+  // The Recordings tab is only hidden while Metrics is open, so ticks and filters are kept.
   return (
-    <div>
+    <>
+    {tab === "metrics" && <div>{tabs}<MetricsPanel /></div>}
+    <div hidden={tab !== "recordings"}>
+    <div className={manual ? "libsplit" : undefined}>
+    <div className="libmain">
       <PageHead title="Recordings" sub="Pick a finished recording to start a clip." />
+      {tabs}
+      <ProxyActivity />
       <div className="filters lib">
         <input placeholder="Search recordings…" aria-label="Search recordings" type="search" value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} />
         <div className="fchips" role="group" aria-label="Recorded when">
@@ -204,5 +224,9 @@ export default function Library() {
         <button disabled={(page + 1) * per >= data.total} onClick={() => setPage(page + 1)}>Next ›</button>
       </div>
     </div>
+    {manual && <ManualPane onChanged={() => setPage(0)} />}
+    </div>
+    </div>
+    </>
   );
 }

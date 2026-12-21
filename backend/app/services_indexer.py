@@ -10,6 +10,7 @@ Every accept / hold / reject decision is written to recording_events.
 import json
 import os
 import re
+import time
 from datetime import datetime, timezone
 from fractions import Fraction
 
@@ -18,6 +19,7 @@ from .config import get_settings
 from .media import probe as P
 from .media import timecode as T
 from . import services_jobs as jobs
+from . import services_metrics as metrics
 from .services_storage import nas_listing_ok
 
 
@@ -62,6 +64,13 @@ def list_files():
             if fn.lower().endswith(s.extensions):
                 out.append(os.path.join(root, fn))
     return out
+
+
+def _is_being_recorded(s, st):
+    """MANUAL mode with manual_track_live: a file modified within the last stable_seconds is being written now, so it is followed (the Live screen
+    and instant clips need it). It gets no automatic preview. Finished files are left alone until selected."""
+    import time
+    return bool(s.manual_track_live) and (time.time() - st.st_mtime) < s.stable_seconds + 2 * s.scan_interval_s
 
 
 def _set_state(c, rec, state, reasons, kind=None):
@@ -115,9 +124,14 @@ def validate_and_accept(c, rec, path):
     # Only recent recordings get a preview automatically. Older ones are built on demand when an editor opens them
     # (so a first scan of a big NAS archive does not queue days of FFmpeg work in front of the file somebody needs now).
     age_days = (datetime.now(timezone.utc) - rec["recorded_at"]).total_seconds() / 86400 if rec.get("recorded_at") else 0
-    if s.proxy_auto_days >= 0 and (s.proxy_auto_days == 0 or age_days <= s.proxy_auto_days):   # -1: never automatic, only when somebody opens the recording
+    auto = s.proxy_auto_days >= 0 and (s.proxy_auto_days == 0 or age_days <= s.proxy_auto_days)   # -1: never automatic, only when somebody opens the recording
+    if s.manual_mode:
+        auto = bool(rec.get("pinned"))          # MANUAL mode: a preview is built by itself only for files an editor selected
+    if auto:
         # newest recordings first: lower number runs first, and every day of age adds 20 (never reaching the editor-request priority of 50)
         prio = 100 + min(int(age_days * 20), 99)
+        if s.manual_mode:
+            prio = 60 + min(int(age_days * 20), 39)     # picked by hand: before the automatic ones (100+), after an editor who is waiting (50)
         jobs.enqueue(c, "proxy", {"recording_id": rec["id"]}, priority=prio, dedupe_key="proxy:%d" % rec["id"])
         c.execute("UPDATE recordings SET proxy_status='queued' WHERE id=%s AND proxy_status='none'", (rec["id"],))
     return "COMPLETE"
@@ -168,6 +182,8 @@ def scan_once():
             now = datetime.now(timezone.utc)
             mtime_ns = st.st_mtime_ns
             if rec is None:
+                if s.manual_mode and not _is_being_recorded(s, st):
+                    continue                  # MANUAL mode: a finished file is indexed only when an editor selects it (Recordings page, right pane)
                 if cutoff and datetime.fromtimestamp(st.st_mtime, timezone.utc) < cutoff:
                     continue                  # older than the index window: only added when an editor pulls it in by hand
                 r = c.execute(
@@ -177,6 +193,7 @@ def scan_once():
                      json.dumps(["first seen; waiting for stability"]),
                      datetime.fromtimestamp(st.st_mtime, timezone.utc))).fetchone()
                 _event(c, r["id"], "HELD", "first seen (%d bytes); holding until unchanged for %ds" % (st.st_size, s.stable_seconds))
+                metrics.index_started(c, r["id"], r["generation"], rel, os.path.basename(rel), st.st_size)       # Metrics tab: INDEX START
                 stats["new"] += 1
                 continue
             c.execute("UPDATE recordings SET last_scan_at=now(), missing_scans=0 WHERE id=%s", (rec["id"],))
@@ -192,6 +209,7 @@ def scan_once():
                 _event(c, rec["id"], "CHANGED", "size/mtime changed while %s (%d -> %d bytes); generation bumped%s" % (
                     was, rec["size_bytes"], st.st_size, "; ORIGINAL WAS MODIFIED AFTER ACCEPTANCE" if was == "COMPLETE" else ""))
                 stats["changed"] += 1
+                metrics.index_changed(c, rec["id"], rec["generation"] + 1, rel, rec["filename"], st.st_size)
                 _drop_proxy(rec)
                 continue
             if rec["state"] == "COMPLETE":
@@ -206,7 +224,10 @@ def scan_once():
             if rec["state"] in ("INVALID", "INCOMPLETE_SUSPECT"):
                 if rec["next_validation_at"] is None or rec["next_validation_at"] > now:
                     continue
-            if validate_and_accept(c, rec, path) == "COMPLETE":
+            t_chk = time.monotonic()
+            outcome = validate_and_accept(c, rec, path)
+            metrics.index_checked(c, rec["id"], outcome, time.monotonic() - t_chk)       # Metrics tab: checks done = INDEX END
+            if outcome == "COMPLETE":
                 stats["accepted"] += 1
             else:
                 stats["rejected"] += 1

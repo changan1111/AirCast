@@ -33,19 +33,30 @@ class Settings(BaseSettings):
     seek_mode: str = "input"           # PROVISIONAL: from Phase 0 P0-ACC-05 (input | decode)
     audio_mode: str = "auto"           # auto | stream:N | join:I,J
     max_concurrent_ffmpeg: int = 2     # PROVISIONAL: from Phase 0 P0-NAS-04
+    proxy_parallel_workers: int = 1    # 1 = off (one FFmpeg builds the whole preview). N>1 = N FFmpeg processes each build one part, then join: much faster on a machine with spare cores and a fast NAS. Needs temp disk (about 0.2 MB per second of video). Check first on your files with tools/parallel_proxy_check.py. Also raise AIRCAST_MAX_CONCURRENT_FFMPEG only if the CPU stays idle
     proxy_height: int = 540
     proxy_crf: int = 26
     proxy_audio_kbps: int = 128        # audio bitrate of preview proxies (24-192). 64 is fine for speech and saves ~half of the audio size
     proxy_audio_channels: int = 2      # 2 = stereo, 1 = mono (smaller)
+    index_proxy_mode: str = "auto"     # auto = as always: new recordings are indexed and previews are built by themselves. manual = nothing new is indexed or previewed until an editor selects it in the Recordings page (right pane, "Today's files")
+    manual_track_live: bool = True     # manual mode only: still follow a file that is being recorded RIGHT NOW (so the Live screen and instant clips keep working). It gets no automatic preview. False = strictly nothing unless selected
+    activity_log_max_mb: int = 5       # the preview activity log (data/logs/proxy_activity.log) starts a new file after this size (0 = never)
+    chunk_preset: str = "ultrafast"    # x264 speed for the first and on-demand 60-second preview windows: fastest start matters more than file size
+    preview_threads: int = 1           # worker threads that ONLY make preview windows, so a window never waits behind a running full preview
+    background_nice: int = 10          # full-preview builds and the picture strip / waveform / skim video run at lower CPU priority than preview windows (0 = off; Linux/macOS)
+    background_ffmpeg_max: int = 3     # most FFmpeg processes at once for the picture strip, waveform and skim video together (they also pause while a preview window is waiting)
+    strip_keep_days: int = 14          # picture strip, waveform and skim video are deleted after this many days without use (rebuilt when somebody opens the recording)
     proxy_preset: str = "veryfast"     # x264 speed for preview proxies: ultrafast is ~35% quicker than veryfast, files are larger
     proxy_lowres: int = 0              # 0 = off (default). 1 = decode MPEG-2 (XDCAM) at half size: faster preview builds. Ignored for other codecs. Cuts/exports never use it
     index_keep_days: int = 3           # keep only today and the previous N-1 calendar days in the index (midnight in AIRCAST_TIMEZONE). 0 = keep everything. Older recordings can be pulled back in by hand; NAS files are never touched
+    metrics_keep_days: int = 30        # Metrics tab: keep the index and preview timings for N days (they outlive the index window, so a week or a month can be compared). 0 = keep forever
     export_crf: int = 18
     export_x264_preset: str = "veryfast"
     verify_edges: bool = True          # compare first/last exported frame with the proxy
     max_clip_minutes: int = 60
     # --- view-only live preview of a recording still being written (never used to cut the original) + instant clips from its capture ---
     live_preview_enabled: bool = True
+    live_promote_proxy: bool = True            # when a captured recording is finished, use the capture as its preview if it matches the file exactly (else the preview is built from the original as before). The preview is then the capture's size (360p in copy mode, live_preview_height in transcode mode)
     live_preview_max: int = 2                  # recordings previewed at once (each one is a steady read of the file plus one FFmpeg)
     live_capture_mode: str = "auto"            # auto: keep the ORIGINAL picture (copy) when that is frame-exact, else re-encode. copy | transcode to force
     live_preview_segment_s: int = 4
@@ -135,8 +146,20 @@ class Settings(BaseSettings):
     def branding_dir(self) -> Path:
         return self.data_dir / "branding"
 
+    @property
+    def manual_mode(self):
+        return (self.index_proxy_mode or "auto").strip().lower() == "manual"
+
+    @property
+    def logs_dir(self):
+        return self.data_dir / "logs"
+
+    @property
+    def activity_log(self):
+        return self.logs_dir / "proxy_activity.log"
+
     def ensure_dirs(self):
-        for d in (self.proxies_dir, self.exports_dir, self.tmp_dir, self.thumbs_dir, self.live_dir, self.branding_dir / "assets",
+        for d in (self.logs_dir, self.proxies_dir, self.exports_dir, self.tmp_dir, self.thumbs_dir, self.live_dir, self.branding_dir / "assets",
                   self.branding_dir / "cache"):
             d.mkdir(parents=True, exist_ok=True)
 

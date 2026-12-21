@@ -1,0 +1,9 @@
+Metrics tab (Recordings page -> Metrics): index start/end, proxy start/end, original size, proxy size, search by file name.
+
+1. Copy these files over the same paths (backend + frontend).
+2. Run the migrations:      python -m app.cli migrate        (adds 018_metrics.sql; fills in what the database already knows)
+3. Rebuild the frontend:    cd frontend && npm ci && npm run build
+4. Restart the API, the indexer and the worker. Only recordings indexed AFTER the restart have exact index start times.
+
+Optional setting (default 30): AIRCAST_METRICS_KEEP_DAYS=30   (0 = keep forever). Numbers outlive the 3-day index window.
+Tests (need PostgreSQL):  cd backend && pytest tests/test_23_metrics.py

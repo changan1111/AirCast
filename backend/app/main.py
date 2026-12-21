@@ -7,13 +7,13 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from . import VERSION, db
 from .config import get_settings
-from .routers import admin, analytics, assist, auth, branding as branding_router, exports, dashboard, jobs, license as license_router, live, markers, pending, publishing, recordings, templates
+from .routers import admin, analytics, assist, auth, branding as branding_router, exports, dashboard, jobs, license as license_router, live, markers, metrics, pending, publishing, recordings, templates
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
 app = FastAPI(title="ClipCast API", version=VERSION, docs_url="/api/docs", openapi_url="/api/openapi.json")
 for r in (auth.router, recordings.router, exports.router, exports.review_router, jobs.router, admin.router,
-          branding_router.router, branding_router.admin_router, publishing.router, publishing.admin_router, pending.router, live.router, markers.router, license_router.router, assist.router, analytics.router, dashboard.router, templates.router):
+          branding_router.router, branding_router.admin_router, publishing.router, publishing.admin_router, pending.router, live.router, markers.router, license_router.router, assist.router, analytics.router, dashboard.router, templates.router, metrics.router):
     app.include_router(r)
 
 

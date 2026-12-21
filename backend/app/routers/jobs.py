@@ -8,6 +8,14 @@ from .. import services_jobs as jobs
 router = APIRouter(prefix="/api/jobs", tags=["jobs"])
 
 
+@router.get("/proxy-activity")
+def proxy_activity(user=Depends(security.require_user)):
+    """Which previews are being made now and which finished, read from the activity log (data/logs/proxy_activity.log)."""
+    from .. import activity_log
+    from ..config import get_settings
+    return activity_log.status(get_settings().activity_log)
+
+
 @router.get("")
 def list_jobs(state: Optional[str] = None, type: Optional[str] = None, limit: int = Query(100, ge=1, le=500),
               user=Depends(security.require_user)):

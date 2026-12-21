@@ -1,5 +1,6 @@
 """Run FFmpeg with progress reporting, cancellation and a bounded stderr tail."""
 import collections
+import os
 import re
 import subprocess
 import threading
@@ -11,12 +12,19 @@ class FFResult:
         self.rc, self.err_tail, self.frames, self.cancelled, self.elapsed = rc, err_tail, frames, cancelled, elapsed
 
 
-def run_ffmpeg(cmd, total_frames=None, on_progress=None, should_cancel=None, progress_interval=2.0):
+def lowered(n):
+    """preexec_fn that lowers the CPU priority of the child (so preview windows come first). None when off or not supported (Windows)."""
+    if not n or not hasattr(os, "nice"):
+        return None
+    return lambda: os.nice(int(n))
+
+
+def run_ffmpeg(cmd, total_frames=None, on_progress=None, should_cancel=None, progress_interval=2.0, nice=0):
     cmd = list(cmd)
     cmd[4:4] = ["-progress", "pipe:1", "-nostats"]       # after: ffmpeg -hide_banner -nostdin -y
     t0 = time.time()
     p = subprocess.Popen([str(c) for c in cmd], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                         stdin=subprocess.DEVNULL, bufsize=1, universal_newlines=True, errors="replace")
+                         stdin=subprocess.DEVNULL, bufsize=1, universal_newlines=True, errors="replace", preexec_fn=lowered(nice))
     tail = collections.deque(maxlen=40)
 
     def drain():
