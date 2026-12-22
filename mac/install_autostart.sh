@@ -23,4 +23,5 @@ for s in api worker indexer; do
   launchctl unload "$HOME/Library/LaunchAgents/com.aircast.$s.plist" 2>/dev/null || true
   launchctl load "$HOME/Library/LaunchAgents/com.aircast.$s.plist"
 done
-echo "AirCast now starts automatically at login. Open http://localhost:8000 . Logs: $ROOT/logs"
+PORT="$(grep -E '^AIRCAST_PORT=' .env.mac | head -1 | cut -d= -f2 | tr -d '"' || true)"; PORT="${PORT:-8000}"
+echo "AirCast now starts automatically at login. Open http://localhost:$PORT . Logs: $ROOT/logs"

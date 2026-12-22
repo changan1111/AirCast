@@ -11,26 +11,40 @@ say() { printf '\n== %s\n' "$*"; }
 bold() { printf '\033[1m%s\033[0m\n' "$*"; }
 
 bold "AirCast one-click installer"
-echo "Answer 3 short questions, then leave it running (about 10 to 20 minutes, it downloads programs)."
+echo "Answer 4 short questions, then leave it running (about 10 to 20 minutes, it downloads programs)."
 echo "The Mac may ask for its login password once or twice (for Homebrew): that is normal."
 echo
 
 # ---------------------------------------------------------------- questions
 DEFAULT_NAS="/Volumes/INGEST/BASEBAND_INGEST"
-read -r -p "1/3  Folder where the recordings are (open the NAS in Finder first; e.g. $DEFAULT_NAS): " NAS
+read -r -p "1/4  Folder where the recordings are (open the NAS in Finder first; e.g. $DEFAULT_NAS): " NAS
 NAS="${NAS%/}"
 [ -n "$NAS" ] || { echo "A folder is needed. Run the installer again."; exit 1; }
 [ -d "$NAS" ] || echo "Note: this Mac cannot open '$NAS' right now. Installation continues; mount the NAS later, or fix AIRCAST_NAS_ROOT in .env.mac."
 
-read -r -p "2/3  Your AirCast admin user name [admin]: " ADMIN
+read -r -p "2/4  Your AirCast admin user name [admin]: " ADMIN
 ADMIN="$(printf '%s' "${ADMIN:-admin}" | tr '[:upper:]' '[:lower:]')"
 printf '%s' "$ADMIN" | grep -Eq '^[a-z0-9._-]{3,32}$' || { echo "The user name must be 3 to 32 letters, digits, dot, dash or underscore."; exit 1; }
 while true; do
-  read -r -s -p "3/3  Choose your admin password (12 or more characters, upper and lower case letters and a digit): " PW1; echo
+  read -r -s -p "3/4  Choose your admin password (12 or more characters, upper and lower case letters and a digit): " PW1; echo
   read -r -s -p "     Type it again: " PW2; echo
   [ "$PW1" = "$PW2" ] || { echo "The two passwords are different. Try again."; continue; }
   if [ "${#PW1}" -ge 12 ] && printf '%s' "$PW1" | grep -q '[a-z]' && printf '%s' "$PW1" | grep -q '[A-Z]' && printf '%s' "$PW1" | grep -q '[0-9]'; then break; fi
   echo "Too weak: it needs 12 or more characters, upper AND lower case letters, and a digit."
+done
+
+SAVED="$(grep -E '^AIRCAST_PORT=' .env.mac 2>/dev/null | head -1 | cut -d= -f2 | tr -d '"' || true)"
+busy() { lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1; }
+DEF="${SAVED:-8000}"
+if [ -z "$SAVED" ]; then while busy "$DEF"; do DEF=$((DEF+1)); done; fi
+while true; do
+  read -r -p "4/4  Port for AirCast [$DEF]: " PORT; PORT="${PORT:-$DEF}"
+  [[ "$PORT" =~ ^[0-9]{4,5}$ ]] && [ "$PORT" -ge 1024 ] && [ "$PORT" -le 65535 ] || { echo "Type a number from 1024 to 65535."; continue; }
+  busy "$PORT" || break
+  if [ "$PORT" = "$SAVED" ]; then
+    read -r -p "Port $PORT is in use. Is that THIS AirCast, already running? [y/N]: " YN
+    [[ "$YN" =~ ^[Yy] ]] && break
+  else echo "Port $PORT is already used by another program. Choose another."; fi
 done
 
 # ---------------------------------------------------------------- Homebrew
@@ -57,6 +71,17 @@ for ch in ('\\', '"', '$', '`'):          # the file is read by the shell: keep 
     nas = nas.replace(ch, '\\' + ch)
 line = 'AIRCAST_NAS_ROOT="' + nas + '"'
 s = re.sub(r'(?m)^AIRCAST_NAS_ROOT=.*$', lambda m: line, s)
+open(path, "w").write(s)
+PYEOF
+
+say "Setting the port"
+python3 - "$ROOT/.env.mac" "$PORT" <<'PYEOF'
+import re, sys
+path, port = sys.argv[1], sys.argv[2]
+s = open(path).read()
+s, n = re.subn(r'(?m)^AIRCAST_PORT=.*$', 'AIRCAST_PORT=' + port, s)
+if not n: s += '\nAIRCAST_PORT=%s\n' % port
+s = re.sub(r'(?m)^(AIRCAST_PUBLIC_BASE_URL="?http://localhost:)\d+', lambda m: m.group(1) + port, s)
 open(path, "w").write(s)
 PYEOF
 

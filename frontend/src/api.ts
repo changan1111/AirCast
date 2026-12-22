@@ -148,6 +148,11 @@ export interface PendingClip {
 
 export interface Piece { recording_id: number; filename: string; in_frame: number; out_frame: number; n_frames: number; in_tc: string; out_tc: string; fps: string }
 
+/** A piece sent from the editor's mpv player and waiting in AirCast. Same fields as Piece, plus its id on the server. */
+export interface StagedPiece extends Piece { id: number; position: number; source: string; length_s: number; file_in_frame: number; file_out_frame: number }
+export interface StagedPieces { items: StagedPiece[]; stale: number; max_pieces: number }
+export interface MpvToken { id: number; label: string; scope: string; created_at: string; last_used_at: string | null; revoked_at: string | null }
+
 export interface LiveItem {
   id: number; filename: string; size_bytes: number; first_seen: string; last_growth: string | null; preview: boolean; preview_job: string | null;
   start_tc: string | null; mode: "copy" | "transcode" | null; viewable_until_s: number; viewable_until_tc: string | null; segments: number;

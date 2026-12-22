@@ -64,6 +64,10 @@ class Settings(BaseSettings):
     live_preview_crf: int = 20
     live_preview_idle_s: int = 60              # the capture ends when the file has not grown for this long
     max_pieces: int = 20               # most In/Out pieces joined into one clip
+    # --- In/Out marks sent from the editors' mpv player (routers/mpv.py) ---
+    mpv_rate_per_minute: int = 60      # most requests one mpv token may make per minute
+    mpv_path_map: str = ""             # optional, one PC_PREFIX=SERVER_PREFIX per line (newline-separated), used when a PC sends a path that is not already inside the NAS folder. Normally empty: the mpv script maps its own drive
+    mpv_refuse_types: str = ""         # file types whose frame-exactness tools/mpv_frame_check.py could NOT prove, such as "mp4:hevc" (comma list; "*" = refuse marks from mpv for every type). Marks for them are refused instead of saving a wrong frame
     pending_max_wait_minutes: int = 360   # a "clip when finished" request that never becomes ready is given up after this long
 
     # --- indexer ---

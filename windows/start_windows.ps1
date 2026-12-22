@@ -8,7 +8,8 @@ foreach ($s in "api", "worker", "indexer") {
     $procs += Start-Process powershell.exe -PassThru -WindowStyle Hidden `
         -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$PSScriptRoot\run_service.ps1`"", $s
 }
-Write-Host "AirCast is starting. Open http://localhost:8000   (logs: $Root\logs)   Ctrl+C to stop."
+$port = "8000"; $m = Select-String -Path "$Root\.env.windows" -Pattern '^AIRCAST_PORT="?(\d+)' -ErrorAction SilentlyContinue | Select-Object -First 1; if ($m) { $port = $m.Matches[0].Groups[1].Value }
+Write-Host "AirCast is starting. Open http://localhost:$port   (logs: $Root\logs)   Ctrl+C to stop."
 try {
     while ($true) {
         Start-Sleep 5

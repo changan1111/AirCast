@@ -12,6 +12,7 @@ import Home from "./pages/Home";
 import Library from "./pages/Library";
 import Live from "./pages/Live";
 import Monitor from "./pages/Monitor";
+import MpvTokenPage from "./pages/MpvToken";
 import Performance from "./pages/Performance";
 import Review from "./pages/Review";
 import Icon from "./components/Icons";
@@ -134,7 +135,7 @@ function LicenseBanner({ isAdmin }: { isAdmin: boolean }) {
   );
 }
 
-const TITLES: [RegExp, string][] = [[/^\/$/, "Home"], [/^\/recordings/, "Recordings"], [/^\/rec\//, "Clip editor"], [/^\/live/, "Live"], [/^\/exports\/[^/]+/, "Export"], [/^\/exports/, "Exports"], [/^\/review/, "Review"], [/^\/calendar/, "Calendar"], [/^\/performance/, "Performance"], [/^\/monitor/, "Monitor"], [/^\/admin/, "Admin"]];
+const TITLES: [RegExp, string][] = [[/^\/$/, "Home"], [/^\/recordings/, "Recordings"], [/^\/rec\//, "Clip editor"], [/^\/live/, "Live"], [/^\/exports\/[^/]+/, "Export"], [/^\/exports/, "Exports"], [/^\/review/, "Review"], [/^\/calendar/, "Calendar"], [/^\/performance/, "Performance"], [/^\/monitor/, "Monitor"], [/^\/mpv/, "My mpv token"], [/^\/admin/, "Admin"]];
 const pageTitle = (path: string) => TITLES.find(([re]) => re.test(path))?.[1] || "";
 
 export default function App() {
@@ -196,6 +197,7 @@ export default function App() {
           <div className="sb-tools">
             <HelpButton />
             <ThemeToggle />
+            {hasRole(user, "admin", "editor") && <NavLink to="/mpv" className="signout" aria-label="My mpv token" title="My mpv token (send In/Out from the mpv player)"><Icon name="scissors" /></NavLink>}
             <button className="signout" onClick={logout} aria-label="Sign out" title="Sign out"><Icon name="logout" /></button>
           </div>
           <div className="sb-ver mono">v{__APP_VERSION__}</div>
@@ -209,6 +211,7 @@ export default function App() {
             <Route path="/recordings" element={<Library />} />
             <Route path="/rec/:id" element={<Editor />} />
             <Route path="/live" element={<Live />} />
+            {hasRole(user, "admin", "editor") && <Route path="/mpv" element={<MpvTokenPage />} />}
             <Route path="/pending" element={<Navigate to="/live" replace />} />
             <Route path="/exports" element={<Exports />} />
             <Route path="/exports/:id" element={<ExportDetail />} />

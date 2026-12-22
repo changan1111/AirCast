@@ -11,7 +11,8 @@ for s in api worker indexer; do
   PIDS="$PIDS $!"
 done
 trap 'kill $PIDS 2>/dev/null; wait 2>/dev/null; echo; echo "AirCast stopped."; exit 0' INT TERM
-echo "AirCast is starting. Open http://localhost:8000   (logs: $ROOT/logs)   Ctrl+C to stop."
+PORT="$(grep -E '^AIRCAST_PORT=' .env.mac | head -1 | cut -d= -f2 | tr -d '"' || true)"; PORT="${PORT:-8000}"
+echo "AirCast is starting. Open http://localhost:$PORT   (logs: $ROOT/logs)   Ctrl+C to stop."
 while true; do
   sleep 5
   for p in $PIDS; do

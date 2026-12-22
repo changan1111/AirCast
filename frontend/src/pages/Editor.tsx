@@ -9,6 +9,8 @@ import { fmtDuration, framesToTc, fpsValue, tcToAbsolute } from "../timecode";
 import { clearDraft, draftKey } from "../drafts";
 import ChunkDialog from "../components/ChunkDialog";
 import FrameStrip from "../components/FrameStrip";
+import MpvOpen from "../components/MpvOpen";
+import MpvStaged from "../components/MpvStaged";
 
 const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
 
@@ -531,7 +533,8 @@ export default function Editor() {
       {restored && (
         <div className="okbox">✎ Your marks and settings from your earlier visit to this recording were restored.{" "}
           <button onClick={startFresh}>Start fresh</button>{" "}<button onClick={() => setRestored(false)}>Keep</button></div>)}
-      <div className="crumbs"><Link to="/recordings">‹ Recordings</Link> / <b>{rec.filename}</b>{tl.chunks.length > 1 && <span className="muted"> · continuous with {tl.chunks.length - 1} neighbouring chunk(s)</span>}</div>
+      <div className="crumbs"><Link to="/recordings">‹ Recordings</Link> / <b>{rec.filename}</b>{tl.chunks.length > 1 && <span className="muted"> · continuous with {tl.chunks.length - 1} neighbouring chunk(s)</span>}<MpvOpen rec={rec} chunk={chunk} cur={cur} fps={fv} /></div>
+      <MpvStaged recId={Number(id)} pieces={pieces} setPieces={setPieces} reserved={currentPiece ? 1 : 0} onDone={(text) => setMsg({ ok: true, text })} />
       {tl.warnings.map((w, i) => <div key={i} className="warnbox">⚠ {w.side === "before" ? "Previous" : "Next"} recording is not continuous with this one: {w.message}. Clips cannot cross that point.</div>)}
       {!tl.has_timecode && <div className="warnbox">This recording has no timecode; times shown are relative to the start of the file and chunk continuity cannot be verified.</div>}
       {readyNote && <div className="okbox">✔ Preview is ready. You can now mark In and Out.</div>}

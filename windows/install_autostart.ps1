@@ -11,6 +11,8 @@ foreach ($s in "api", "worker", "indexer") {
     $set = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) `
         -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
     Register-ScheduledTask -TaskName "AirCast-$s" -Action $act -Trigger $trg -Settings $set -Force | Out-Null
+    Stop-ScheduledTask -TaskName "AirCast-$s" -ErrorAction SilentlyContinue
     Start-ScheduledTask -TaskName "AirCast-$s"
 }
-Write-Host "AirCast now starts automatically at login. Open http://localhost:8000 . Logs: $Root\logs"
+$port = "8000"; $m = Select-String -Path "$Root\.env.windows" -Pattern '^AIRCAST_PORT="?(\d+)' -ErrorAction SilentlyContinue | Select-Object -First 1; if ($m) { $port = $m.Matches[0].Groups[1].Value }
+Write-Host "AirCast now starts automatically at login. Open http://localhost:$port . Logs: $Root\logs"

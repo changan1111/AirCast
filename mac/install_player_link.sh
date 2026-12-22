@@ -2,7 +2,7 @@
 # Run ONCE on each Mac editor PC:   bash install_player_link.sh
 # Makes the "Open in player" button in AirCast open the original recording in VLC.
 set -e
-NAS_ROOT="${1:-/Volumes/ingest}"                 # where the NAS recordings folder is mounted on this Mac
+NAS_ROOT="${1:-/Volumes/INGEST/BASEBAND_INGEST}"                 # where the NAS recordings folder is mounted on this Mac
 DIR="$HOME/.aircast_player"
 APP="$HOME/Applications/AirCastPlayer.app"
 mkdir -p "$DIR" "$HOME/Applications"

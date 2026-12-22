@@ -62,7 +62,8 @@ Write-Host "Using PostgreSQL at $psql"
 Say "2/6 Creating the settings file (.env.windows)"
 $envFile = Join-Path $Root ".env.windows"
 if (-not (Test-Path $envFile)) {
-    $t = Get-Content -Raw "$PSScriptRoot\env.windows.template"
+    $tpl = "$PSScriptRoot\env.windows.template"; if (-not (Test-Path $tpl)) { $tpl = "$PSScriptRoot\env.windows" }
+    $t = Get-Content -Raw $tpl
     $t = $t.Replace("__DBPASS__", (New-RandomHex 16)).Replace("__TOKENKEY__", (New-FernetKey)).Replace("__ROOT__", $Root)
     $t = $t.Replace("__FFMPEG__", $ff).Replace("__FFPROBE__", $fp)
     [IO.File]::WriteAllText($envFile, $t, (New-Object Text.UTF8Encoding $false))
@@ -153,13 +154,14 @@ New-Item -ItemType Directory -Force -Path $env:AIRCAST_DATA_DIR, "$Root\logs" | 
 Push-Location "$Root\backend"
 try { Exec $vpy @("-m", "app.cli", "migrate") } finally { Pop-Location }
 
+$port = if ($env:AIRCAST_PORT) { $env:AIRCAST_PORT } else { "8000" }
 if (-not $Unattended) { Write-Host @"
 
 Setup finished. Next:
   1. Open .env.windows and set AIRCAST_NAS_ROOT to your NAS share, e.g. \\NAS-NAME\INGEST\BASEBAND_INGEST
   2. Create your admin login:   windows\create_user_windows.bat admin admin
   3. Start AirCast:             windows\start_windows.bat
-  4. Open  http://localhost:8000
+  4. Open  http://localhost:$port
   5. Other PCs need the firewall opened once (run as Administrator): windows\open_firewall.bat
   6. Optional, to start automatically when you log in:  windows\install_autostart.bat
 "@

@@ -74,12 +74,13 @@ say "6/6 Preparing folders and the database tables"
 mkdir -p "$AIRCAST_DATA_DIR" logs
 (cd backend && .venv/bin/python -m app.cli migrate)
 
+PORT="${AIRCAST_PORT:-8000}"
 cat <<MSG
 
 Setup finished. Next:
   1. Open .env.mac and check AIRCAST_NAS_ROOT (the NAS must be mounted in Finder).
   2. Create your admin login:   mac/create_user_mac.sh admin admin
   3. Start AirCast:             mac/start_mac.sh
-  4. Open  http://localhost:8000
+  4. Open  http://localhost:$PORT
   5. Optional, to start automatically when this Mac logs in:  mac/install_autostart.sh
 MSG
