@@ -10,10 +10,12 @@ import ChunkDialog from "../components/ChunkDialog";
 import ProxyActivity from "../components/ProxyActivity";
 import ManualPane from "../components/ManualPane";
 import MetricsPanel from "../components/MetricsPanel";
+import { mpvUrl } from "../mpvPieces";
 
 const BADGE: Record<string, string> = { COMPLETE: "ok", UNSTABLE: "warn", INVALID: "bad", INCOMPLETE_SUSPECT: "bad", MISSING: "bad" };
 const LABEL: Record<string, string> = { COMPLETE: "Ready", UNSTABLE: "Still recording", INVALID: "Invalid", INCOMPLETE_SUSPECT: "Incomplete", MISSING: "Missing from NAS" };
 const PROXY_LABEL: Record<string, string> = { ready: "ready", none: "on demand", queued: "queued", processing: "building", failed: "failed" };
+const SHOW_PLAYER_AND_QUICK_CLIP = false;
 type Sort = "date" | "name" | "size";
 type Range = "all" | "today" | "yesterday" | "week" | "custom";
 
@@ -40,11 +42,11 @@ const dayTitle = (iso: string) => {
 /** A steady colour per recording, used behind (or instead of) the thumbnail. */
 const tint = (id: number) => { const h = (id * 47) % 360; return `linear-gradient(135deg, hsl(${h} 52% 30%), hsl(${(h + 28) % 360} 58% 13%))`; };
 
-/** Open the original MXF in VLC on this PC (needs the one-time helper installed). */
+/** Open the original recording in mpv on this PC (needs the one-time mpv setup). */
 async function openInPlayer(id: number, setErr: (m: string) => void) {
   try {
-    const d = await api<{ url: string }>("GET", `/api/recordings/${id}/player-link`);
-    window.location.href = d.url;
+    const d = await api<{ rel_path: string }>("GET", `/api/recordings/${id}/player-link`);
+    window.location.href = mpvUrl(d.rel_path, 0);
     setErr("");
   } catch (e: any) { setErr(e.message || "could not open the player"); }
 }
@@ -124,8 +126,8 @@ export default function Library() {
         <div className="thumbmeta">
           <div className="thumbname" title={r.filename}>{r.filename}{inProgress.has(String(r.id)) && <span className="badge warn editing" title="Your marks and settings are kept. Click to continue.">✎ in progress</span>}</div>
           <div className="thumbsub"><span>{r.state === "UNSTABLE" ? "Now" : when(r.recorded_at)}</span><span>{fmtBytes(r.size_bytes)}</span></div>
-          {ok && <button className="ghost" style={{ marginTop: 6, padding: "2px 8px", fontSize: 12.5 }} onClick={(e) => { e.stopPropagation(); openInPlayer(r.id, setErr); }} title="Open the original file in VLC to find the clip times">Open in player</button>}
-          {ok && <button className="ghost" style={{ marginTop: 6, marginLeft: 6, padding: "2px 8px", fontSize: 12.5 }} onClick={(e) => { e.stopPropagation(); setChunkFor(r); }} title="Prepare only the part you need">Quick clip</button>}
+          {ok && SHOW_PLAYER_AND_QUICK_CLIP && <button className="ghost" style={{ marginTop: 6, padding: "2px 8px", fontSize: 12.5 }} onClick={(e) => { e.stopPropagation(); openInPlayer(r.id, setErr); }} title="Open the original file in mpv (requires the one-time mpv setup)">Open in player</button>}
+          {ok && SHOW_PLAYER_AND_QUICK_CLIP && <button className="ghost" style={{ marginTop: 6, marginLeft: 6, padding: "2px 8px", fontSize: 12.5 }} onClick={(e) => { e.stopPropagation(); setChunkFor(r); }} title="Prepare only the part you need">Quick clip</button>}
         </div>
       </div>
     );
@@ -196,7 +198,7 @@ export default function Library() {
                 <td className="mono nw">{r.start_tc || "-"}</td>
                 <td><span className={`badge ${BADGE[r.state]}`}>{LABEL[r.state]}</span>{r.state !== "COMPLETE" && <div className="muted small">{r.state_reasons?.[0]}</div>}</td>
                 <td>{r.state === "COMPLETE" ? <span className={`badge ${r.proxy_status === "ready" ? "ok" : r.proxy_status === "failed" ? "bad" : r.proxy_status === "none" ? "muted" : "warn"}`}>{PROXY_LABEL[r.proxy_status] || r.proxy_status}</span> : ""}</td>
-                <td>{r.state === "COMPLETE" ? <button className="ghost" onClick={(e) => { e.stopPropagation(); openInPlayer(r.id, setErr); }} title="Open the original file in VLC to find the clip times">Open in player</button> : ""}{r.state === "COMPLETE" ? <button className="ghost" style={{ marginLeft: 6 }} onClick={(e) => { e.stopPropagation(); setChunkFor(r); }} title="Prepare only the part you need">Quick clip</button> : ""}</td>
+                <td>{r.state === "COMPLETE" && SHOW_PLAYER_AND_QUICK_CLIP ? <button className="ghost" onClick={(e) => { e.stopPropagation(); openInPlayer(r.id, setErr); }} title="Open the original file in mpv (requires the one-time mpv setup)">Open in player</button> : ""}{r.state === "COMPLETE" && SHOW_PLAYER_AND_QUICK_CLIP ? <button className="ghost" style={{ marginLeft: 6 }} onClick={(e) => { e.stopPropagation(); setChunkFor(r); }} title="Prepare only the part you need">Quick clip</button> : ""}</td>
               </tr>
             ))}
             {!loaded && <SkelRows rows={8} cols={10} />}
