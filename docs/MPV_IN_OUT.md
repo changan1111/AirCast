@@ -42,10 +42,10 @@ HTTP is fine for now. When AirCast is put behind Caddy with HTTPS, change `serve
 Keys can be changed in `aircast.conf` (`key_in=` and so on). `i` and `o` replace mpv's own stats and progress keys; Shift+i still shows the stats.
 
 Things to know:
-* Pause on the frame before pressing `i` or `o`. The script takes the time of the frame on screen.
+* **Marks are only taken on a paused picture.** Press space, then step with `.` (forward) and `,` (back) to the exact frame, then `i` or `o`. If the video is playing, the script refuses and says so: a mark taken on a running clock cannot be frame-exact.
 * **A new send replaces what you sent before for that recording**, so after a correction send the whole list again. Press `Ctrl+x` then `Ctrl+s` to clear it in AirCast too.
 * Pieces are kept per editor: nobody else sees yours.
-* The timecodes mpv shows in its messages count from the first frame of the file. After sending, the messages show AirCast's own timecodes (with the file's start timecode).
+* The timecodes in mpv's messages are the same numbers AirCast shows (the file's start timecode, drop-frame with `;` where the file uses it). If a file has no start timecode, mpv shows the time and frame number counted from the first frame. After sending, the messages show AirCast's own timecodes for each piece.
 * A piece with In but no Out, or Out before In, is refused with a message. Up to 50 pieces per send.
 
 ## Troubleshooting
@@ -60,17 +60,37 @@ Things to know:
 | `recording not finished yet` | Wait until AirCast shows the recording as complete. |
 | `frame rate mismatch` (warning) | mpv reported another rate than the file's (it often reports 50 for interlaced 25). AirCast used the file's own rate; the numbers are right. If the warning appears with a progressive file, check that mpv opened the right file. |
 | `marks from mpv are not accepted for this file type` | The frame-check tool could not prove that type exact (see below). Mark it in the AirCast editor instead. |
+| `pause first (space), then step to the exact frame` | Marks are only taken on a paused picture. Press space, then `.` / `,`, then the key. |
+| `could not find the first picture of this file: using mpv's own clock` | Rare file: mpv could not report where the first frame is. The marks use mpv's own clock; check them with `Ctrl+l`. |
+| `WARNING: the player's length differs from the file's length` | mpv has a different file open than the one AirCast knows under that name. Check the file. |
 | Nothing happens on a key | Another script or `input.conf` uses the key. Change `key_*=` in `aircast.conf`. Check the script loaded: mpv console (`) shows `aircast`. |
 | Pieces do not appear in AirCast | You are on another recording's page, or you pressed Ctrl+s on another file. The banner shows pieces for the recording that is open. |
 
 ## Frame accuracy (for the administrator)
-mpv reports a time; AirCast turns it into a frame number on the server with one rule: first frame = `round(time x fps)`; the Out time is the last included frame, so the stored end is `round(time x fps) + 1` (exclusive, like the editor). The file's start timecode is only a display offset.
+mpv reports a time; AirCast turns it into a frame number on the server with one rule: first frame = the **nearest** frame to the time; the Out time is the last included frame, so the stored end is that frame **+ 1** (exclusive, like the editor). The file's exact frame rate is used (for example 30000/1001), never the rounded number mpv sends. The file's start timecode is only a display offset.
 
-Before relying on it, run once on an editor PC, with real files from the NAS (an MXF with a start timecode, an interlaced 29.97 file, a 25 fps file, an MP4):
+Two rules in the mpv script make the time trustworthy:
+1. **Only on a paused picture** (see above), so the time is the time of the frame on screen.
+2. **Time is counted from the first video frame of the file.** mpv's clock does not always start at the first picture (a file whose timestamps start late, audio that starts before the video). Once per file the script asks mpv where the first frame is and subtracts it. mpv's own frame counter is not used: it is wrong for such files (it said frame 90005 for what is frame 5).
+
+`tools/mpv_frame_check.py` proves it with real mpv. It runs the **real `aircast.lua`** and, for sampled frames (the first, GOP edges, the middle, the last frames, random ones), compares FFmpeg's truth with what the script reports after a seek, after stepping forward with `.`, after stepping back with `,`, and with the picture mpv actually shows, using the same conversion the server uses.
+
+Run it on a few real files from each recorder type before the first live use (needs Python, mpv, FFmpeg/ffprobe and `numpy`; it only reads files):
 ```
-python tools/mpv_frame_check.py "Z:\a.mxf" "Z:\b_2997.mxf" "Z:\c.mp4" --n 10
+python tools/mpv_frame_check.py "Z:\a.mxf" "Z:\b_2997.mxf" "Z:\c.mp4" --samples 16
+python tools/mpv_frame_check.py --synthetic C:\temp\chk        # also checks generated MP4 files
 ```
-It must print `ALL EXACT`. If a file type does not, it prints the exact `AIRCAST_MPV_REFUSE_TYPES=...` line for the server's environment: marks for that type are then refused instead of saved wrong.
+It must end with `All N file(s) exact`. If a file type is not exact, it prints the exact `AIRCAST_MPV_REFUSE_TYPES=...` line for the server's environment: marks for that type are then refused instead of saved wrong.
+
+Result on the test files made for this project (real mpv 0.37; 12 positions per file; every one exact in all four checks):
+
+| File | Result |
+|---|---|
+| MXF 25 fps with start timecode 11:00:00:00 | exact |
+| MXF interlaced 29.97 fps drop-frame | exact |
+| MXF 25 fps, 40 s (positions up to frame 999) | exact |
+| MP4 with B-frames, 25 fps and 29.97 fps | exact |
+| MP4 whose timestamps start at one hour | exact (without rule 2 every mark would be 90000 frames off) |
 
 ## Server settings (optional, environment)
-`AIRCAST_MPV_RATE_PER_MINUTE` (default 60 requests per token), `AIRCAST_MPV_REFUSE_TYPES` (default empty), `AIRCAST_MPV_PATH_MAP` (default empty). Every send, clear, token creation and revocation is in the audit log (`mpv.*`).
+`AIRCAST_MPV_RATE_PER_MINUTE` (default 60 requests per token; many sends at the same moment for one recording are safe: they queue), `AIRCAST_MPV_REFUSE_TYPES` (default empty), `AIRCAST_MPV_PATH_MAP` (default empty). Every send, clear, token creation and revocation is in the audit log (`mpv.*`).

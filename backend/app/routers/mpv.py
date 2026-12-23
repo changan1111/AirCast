@@ -7,6 +7,7 @@
   and offers to add them to the clip. Exports are NOT touched: they still take pieces from the editor exactly as before.
 """
 import hashlib
+import math
 import os
 import secrets
 import time
@@ -145,6 +146,9 @@ class SendIn(BaseModel):
     """Deliberately lenient: every problem is reported in plain words by the code below, not as a schema error."""
     path: str = ""
     fps: Optional[float] = None
+    duration: Optional[float] = None       # the length mpv reports (a check that the right file is open; only ever a warning)
+    origin: Optional[float] = None         # where mpv put the first picture (subtracted from `duration`)
+    client: Optional[str] = None           # the script's version, for the audit log
     pieces: List[dict] = []
 
     @field_validator("pieces", mode="before")
@@ -164,7 +168,9 @@ def _find_recording(c, s, path):
         cands = MM.candidate_rel_paths(path, s.nas_root, s.mpv_path_map)
     except MM.MarkError as e:
         raise HTTPException(422, str(e))
-    rows = c.execute("SELECT * FROM recordings WHERE rel_path = ANY(%s)", (cands,)).fetchall()
+    # FOR UPDATE: two sends for the same recording at the same moment (a key pressed twice, two PCs on one token) queue up
+    # instead of racing on the (recording, user, position) key and failing with a server error
+    rows = c.execute("SELECT * FROM recordings WHERE rel_path = ANY(%s) ORDER BY id FOR UPDATE", (cands,)).fetchall()
     if rows:
         return rows[0]
     on_nas = False
@@ -199,6 +205,12 @@ def send_pieces(body: SendIn, request: Request, user=Depends(token_user)):
         if MM.fps_mismatch(body.fps, fps):
             warnings.append("frame rate mismatch: mpv reported %.3f, the file is %.3f. Check that mpv has the right file open; the file's rate was used"
                             % (body.fps, float(fps)))
+        finite = lambda x: x is not None and math.isfinite(x)
+        if finite(body.duration) and rec["duration_s"]:
+            mine = body.duration - (body.origin if finite(body.origin) else 0.0)
+            if abs(mine - float(rec["duration_s"])) > max(1.0, 0.01 * float(rec["duration_s"])):
+                warnings.append("the player's length (%.1f s) differs from the file's length (%.1f s): check that mpv has the right file open"
+                                % (mine, float(rec["duration_s"])))
         try:
             frames = MM.convert_pieces(body.pieces, fps, rec["n_frames"])
         except MM.MarkError as e:
@@ -214,7 +226,7 @@ def send_pieces(body: SendIn, request: Request, user=Depends(token_user)):
             row = dict(row, file_in_frame=a, file_out_frame=b)
             saved.append(_piece_json(rec, row, start))
         audit.log(c, "mpv.pieces_sent", user=user, target_type="recording", target_id=rec["id"],
-                  detail={"count": len(saved), "frames": [[p["in_frame"], p["out_frame"]] for p in saved], "warnings": warnings,
+                  detail={"count": len(saved), "frames": [[p["in_frame"], p["out_frame"]] for p in saved], "warnings": warnings, "client": (body.client or "")[:120],
                           "token_id": user["token_id"]}, ip=security.client_ip(request))
     n = len(saved)
     msg = ("Cleared the pieces for %s" % rec["filename"]) if n == 0 else "Sent %d piece%s to AirCast" % (n, "" if n == 1 else "s")
