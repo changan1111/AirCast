@@ -167,8 +167,8 @@ export default function App() {
   }, [user, loc.pathname]);
   const resume = listDrafts().find((d) => loc.pathname !== `/rec/${d.id}`);          // unfinished work in another recording (re-read on every page change)
   if (loading) return <div style={{ padding: 28 }}><PageSkel /></div>;
-  if (!user) return <Login />;
-  if (user.must_change_password && !forceDone) return <ChangePassword onDone={() => setForceDone(true)} />;
+  if (!user) return <><Login /><div className="auth-theme-toggle"><ThemeToggle /></div></>;
+  if (user.must_change_password && !forceDone) return <><ChangePassword onDone={() => setForceDone(true)} /><div className="auth-theme-toggle"><ThemeToggle /></div></>;
   const brand = (
     <Link to="/" className="sb-brand" aria-label="AirCast home"><img src="/aircast-mark.svg" alt="" /><span>AirCast</span></Link>
   );
