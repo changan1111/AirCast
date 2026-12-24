@@ -91,3 +91,8 @@ button.pane-fab { position:fixed; right:18px; bottom:84px; z-index:40; width:54p
 .libsplit:has(> .pane-fab) { grid-template-columns:minmax(0,1fr); }
 .manualpane .mphead { align-items:center; gap:8px; }
 .manualpane .mphead b { margin-right:auto; }
+
+/* the picture always fills the card's width, whatever height was dragged */
+.thumbgrid .thumbimg { width:100%; }
+/* keep the floating buttons off the cards */
+@media (min-width:901px) { main { padding-right:88px; } }
