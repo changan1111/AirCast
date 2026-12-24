@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, Chunk, Recording, StackConfig, Timeline } from "../api";
 import FrameStrip from "./FrameStrip";
 import MpvOpen from "./MpvOpen";
-import { framesToTc, fpsValue } from "../timecode";
+import { framesToTc, fpsValue, tcToAbsolute } from "../timecode";
 
 const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
 const VW = 270, VH = 480, SW = 480, SH = 270;   // preview canvas: 1/4 of 1080x1920 (vertical) or of 1920x1080 (side)
@@ -100,6 +100,22 @@ export function ClipBPlayer({ b, setB, bref, ctl }: PlayerProps) {
     return () => clearInterval(iv);
   }, [b?.rid, b?.proxyReady]);   // eslint-disable-line react-hooks/exhaustive-deps
 
+  const [typed, setTyped] = useState({ in: "", out: "", go: "" });
+  useEffect(() => { setTyped((t) => ({ ...t, in: b && b.inF !== null ? tcB(b.inF) : "", out: b && b.outF !== null ? tcB(b.outF) : "" })); }, [b?.rid, b?.inF, b?.outF]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const commitTc = (kind: "in" | "out" | "go") => {
+    const s = typed[kind];
+    if (!b || !s) return;
+    const a = tcToAbsolute(s, { num: b.fpsNum, den: b.fpsDen }, false, b.chunkStart, b.chunkStart + b.nFrames);
+    if (a === null) { setErr(`“${s}” is not a valid timecode inside this recording`); return; }
+    setErr("");
+    if (kind === "in") setB({ ...b, inF: a }); else if (kind === "out") setB({ ...b, outF: a }); else setTyped((t) => ({ ...t, go: "" }));
+    ctl.seek(a);
+  };
+  const tcInput = (kind: "in" | "out" | "go") => (
+    <input className="tc mono" value={typed[kind]} placeholder="HH:MM:SS:FF" aria-label={`Video B ${kind} timecode`} onChange={(e) => setTyped({ ...typed, [kind]: e.target.value })}
+      onKeyDown={(e) => e.key === "Enter" && commitTc(kind)} onBlur={() => kind !== "go" && b && typed[kind] !== tcB(kind === "in" ? b.inF : b.outF) && commitTc(kind)} />
+  );
+
   const scrub = (e: React.PointerEvent) => {
     if (!b || !barRef.current) return;
     const r = barRef.current.getBoundingClientRect();
@@ -143,10 +159,12 @@ export function ClipBPlayer({ b, setB, bref, ctl }: PlayerProps) {
         </div>
         <FrameStrip key={b.rid} rid={b.rid} gen={b.gen} startFrame={b.chunkStart} nFrames={b.nFrames} fps={ctl.fps} cur={ctl.cur} tc={tcB} onPick={(abs) => ctl.seek(abs)} />
         <div className="marks">
-          <div><button onClick={() => setB({ ...b, inF: ctl.cur })}>Set In</button> <span className="mono">{tcB(b.inF)}</span> <button disabled={b.inF === null} onClick={() => b.inF !== null && ctl.seek(b.inF)}>Go</button></div>
-          <div><button onClick={() => setB({ ...b, outF: ctl.cur })}>Set Out</button> <span className="mono">{tcB(b.outF)}</span> <button disabled={b.outF === null} onClick={() => b.outF !== null && ctl.seek(b.outF)}>Go</button></div>
+          <div><button onClick={() => setB({ ...b, inF: ctl.cur })}>Set In</button> {tcInput("in")} <button disabled={b.inF === null} onClick={() => b.inF !== null && ctl.seek(b.inF)}>Go</button></div>
+          <div><button onClick={() => setB({ ...b, outF: ctl.cur })}>Set Out</button> {tcInput("out")} <button disabled={b.outF === null} onClick={() => b.outF !== null && ctl.seek(b.outF)}>Go</button></div>
+          <div>Go to timecode {tcInput("go")}</div>
           <div><button onClick={() => setB({ ...b, inF: null, outF: null })}>Clear marks</button></div>
         </div>
+        {err && !picking && <div className="error" role="alert">{err}</div>}
         {b.inF !== null && b.outF !== null && b.outF < b.inF && <div className="error">Out is before In.</div>}
       </>) : <div className="muted small">Preparing the preview of {b.filename}…</div>)}
     </div>

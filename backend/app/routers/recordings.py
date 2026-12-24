@@ -79,10 +79,23 @@ def _tz(s):
 
 
 @router.get("/archive/files")
-def archive_files(date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$"), user=Depends(security.require_editor)):
-    """Files on the NAS recorded on one day that are not in the index (older than the index window). Read-only."""
+def archive_files(date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$"), date_to: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+                  q: Optional[str] = Query(None, max_length=200), user=Depends(security.require_editor)):
+    """Files on the NAS that are not in the index, for one day, or for up to 31 days when a name search is given. Words match in any order. Read-only."""
     s = get_settings()
     tz = _tz(s)
+    words = (q or "").lower().split()
+    last = date_to or date
+    try:
+        span = (datetime.fromisoformat(last) - datetime.fromisoformat(date)).days + 1
+    except ValueError:
+        raise HTTPException(400, "that is not a valid date")
+    if span < 1:
+        raise HTTPException(400, "the To date is before the From date")
+    if span > 31:
+        raise HTTPException(400, "choose 31 days or fewer")
+    if span > 1 and not words:
+        raise HTTPException(400, "type part of the file name to search more than one day")
     try:
         files = indexer.list_files()
     except OSError:
@@ -92,11 +105,14 @@ def archive_files(date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$"), user=D
         have = {r["rel_path"] for r in c.execute("SELECT rel_path FROM recordings").fetchall()}
     out = []
     for path in files:
+        name = os.path.basename(path).lower()
+        if not all(w in name for w in words):
+            continue
         try:
             st = os.stat(path)
         except OSError:
             continue
-        if datetime.fromtimestamp(st.st_mtime, tz).date().isoformat() != date:
+        if not date <= datetime.fromtimestamp(st.st_mtime, tz).date().isoformat() <= last:
             continue
         rel = os.path.relpath(path, root).replace("\\", "/")
         if rel in have:
@@ -104,7 +120,7 @@ def archive_files(date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$"), user=D
         out.append({"rel_path": rel, "filename": os.path.basename(rel), "size_bytes": st.st_size,
                     "recorded_at": datetime.fromtimestamp(st.st_mtime, timezone.utc).isoformat()})
     out.sort(key=lambda x: x["recorded_at"])
-    return {"date": date, "items": out}
+    return {"date": date, "items": out[-200:], "total": len(out)}       # the newest 200; the screen says when there are more
 
 
 def _pull_in(c, s, rel_path, user, request):

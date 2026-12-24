@@ -10,6 +10,7 @@ import { clearDraft, draftKey } from "../drafts";
 import ChunkDialog from "../components/ChunkDialog";
 import FrameStrip from "../components/FrameStrip";
 import AssetLibrary from "../components/AssetLibrary";
+import ChangeClipA from "../components/ChangeClipA";
 import MpvOpen from "../components/MpvOpen";
 import MpvStaged from "../components/MpvStaged";
 
@@ -355,6 +356,14 @@ export default function Editor() {
   }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { try { sessionStorage.setItem(PIECES_KEY, JSON.stringify(pieces)); } catch { /* storage unavailable: the list lasts for this page only */ } }, [pieces]);
 
+  // Another recording as Video A: the layout, text, title and Video B move with it. Marks already made on that recording are kept.
+  const changeClipA = (newId: number) => {
+    try {
+      sessionStorage.setItem(draftKey(String(newId)), JSON.stringify({ ...loadDraft(String(newId)), preset, twoClips, stack, clipB, name, title, tplId, ltText }));
+    } catch { /* storage unavailable: the other recording opens with its own settings */ }
+    nav(`/rec/${newId}`);
+  };
+
   // ---- timeline bar scrubbing
   const scrub = (e: React.PointerEvent) => {
     const t = tlRef.current; const bar = barRef.current; if (!t || !bar) return;
@@ -564,7 +573,7 @@ export default function Editor() {
         {stackish
           ? <div className={useB ? "leftcol duo" : "leftcol"}>
               <div className="leftcol">
-                <div className="clabel">{useB ? "Video A" : "Clip (A)"}</div>
+                <ChangeClipA current={Number(id)} name={rec.filename} onPick={changeClipA} />
                 {videoA}
                 {controlsA}
               </div>

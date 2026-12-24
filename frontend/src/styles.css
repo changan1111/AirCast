@@ -775,3 +775,6 @@ main:has(.workspace) { max-width:none; padding:12px; }
 .leftcol.duo .bname { overflow:hidden; text-overflow:ellipsis; min-width:0; }
 .leftcol.duo .bblock { display:flex; flex-direction:column; gap:8px; margin:0; padding:0; border:0; min-width:0; }
 .leftcol.duo .videobox { aspect-ratio:16/9 !important; }
+.leftcol.duo .marks { flex-direction:column; align-items:flex-start; }
+.leftcol.duo .marks > div { min-height:40px; }
+.leftcol.duo .marks > div > button:first-child { min-width:110px; }
