@@ -25,7 +25,7 @@ def ensure_previews():
     with db.conn() as c:
         active = c.execute("SELECT count(*) AS n FROM jobs WHERE type='livepreview' AND state IN ('queued','running')").fetchone()["n"]
         rows = c.execute("SELECT id FROM recordings WHERE state='UNSTABLE' AND generation >= 2 AND last_change_seen_at > now() - interval '3 minutes' "
-                         "ORDER BY id").fetchall()
+                         "AND (%s OR live_selected) ORDER BY id", (s.live_record_all,)).fetchall()
         for r in rows:
             if active + started >= s.live_preview_max:
                 break

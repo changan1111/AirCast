@@ -184,7 +184,7 @@ export default function Library() {
       {err && <div className="error" role="alert">{err}</div>}
 
       {view === "list" ? (
-        <table className="grid">
+        <div className="tablewrap"><table className="grid">
           <thead><tr><th scope="col">Recording</th><th scope="col">Location</th><th scope="col">Recorded</th><th scope="col">Duration</th><th scope="col">Size</th><th scope="col">Format</th><th scope="col">Start TC</th><th scope="col">Status</th><th scope="col">Preview</th><th scope="col">Player</th></tr></thead>
           <tbody>
             {data.items.map((r) => (
@@ -204,7 +204,7 @@ export default function Library() {
             {!loaded && <SkelRows rows={8} cols={10} />}
             {loaded && !data.items.length && <tr><td colSpan={10}>{empty}</td></tr>}
           </tbody>
-        </table>
+        </table></div>
       ) : (
         <div>
           {sort === "date"

@@ -38,7 +38,8 @@ export default function ExportDetail() {
   if (!e) return err ? <div className="error" role="alert">{err}</div> : <PageSkel />;
   const mine = hasRole(user, "admin") || e.created_by === user?.id;
   const fps = e.fps_num / e.fps_den;
-  const canReview = hasRole(user, "admin", "approver") && e.review_state === "submitted" && (e as any).submitted_by !== user?.id;
+  const isSubmitter = (e as any).submitted_by === user?.id, isApprover = hasRole(user, "admin", "approver");
+  const canReview = e.review_state === "submitted" && (isSubmitter ? !!user?.approve_own : isApprover);
   const wrap = async (f: () => Promise<any>, okMsg?: string) => {
     setErr(""); setOk("");
     try { const r = await f(); if (r && r.id) setE(r); if (okMsg) setOk(okMsg); setV((x) => x + 1); return r; } catch (ex: any) { setErr(ex.message); }

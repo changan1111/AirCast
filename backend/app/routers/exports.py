@@ -655,13 +655,17 @@ def submit(eid: int, body: SubmitIn, request: Request, user=Depends(security.req
 
 
 @router.post("/{eid}/approve")
-def approve(eid: int, body: NoteIn, request: Request, user=Depends(security.require_roles("admin", "approver"))):
+def approve(eid: int, body: NoteIn, request: Request, user=Depends(security.require_user)):
     with db.conn() as c:
         r = _get(c, eid, lock=True)
         if r["review_state"] != "submitted":
             raise HTTPException(409, "only submitted exports can be approved")
-        if r["submitted_by"] == user["id"]:
+        own = r["submitted_by"] == user["id"]
+        may_own = own and not get_settings().approved_need_different_login
+        if own and not may_own:
             raise HTTPException(403, "you cannot approve an export you submitted yourself")
+        if not may_own and not security.has_role(user, "admin", "approver"):
+            raise HTTPException(403, "insufficient permissions")
         c.execute("UPDATE exports SET review_state='approved', reviewed_by=%s, reviewed_at=now(), review_note=%s WHERE id=%s",
                   (user["id"], body.note, eid))
         audit.log(c, "export.approved", user=user, target_type="export", target_id=eid, ip=security.client_ip(request),

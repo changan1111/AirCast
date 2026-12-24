@@ -633,9 +633,11 @@ def handle_livepreview(job):
     s = get_settings()
     rid = job["payload"]["recording_id"]
     with db.conn() as c:
-        rec = c.execute("SELECT id, rel_path, state FROM recordings WHERE id=%s", (rid,)).fetchone()
+        rec = c.execute("SELECT id, rel_path, state, live_selected FROM recordings WHERE id=%s", (rid,)).fetchone()
     if not rec or rec["state"] != "UNSTABLE":
         return {"skipped": "recording is not being written"}
+    if not s.live_record_all and not rec["live_selected"]:
+        return {"skipped": "not chosen for live recording"}
     src = _source_path(rec["rel_path"])
     if not src.exists():
         raise Retryable("source file not reachable on the NAS")

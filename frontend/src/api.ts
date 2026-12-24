@@ -1,6 +1,6 @@
 export type Role = "admin" | "editor" | "approver";
 export const ALL_ROLES: Role[] = ["admin", "editor", "approver"];
-export interface User { id: number; username: string; display_name: string; role: Role; roles: Role[]; must_change_password: boolean }
+export interface User { id: number; username: string; display_name: string; role: Role; roles: Role[]; must_change_password: boolean; approve_own?: boolean }
 /** True if the user holds at least one of the given roles. */
 export const hasRole = (u: { roles?: Role[]; role?: Role } | null | undefined, ...r: Role[]) =>
   !!u && r.some((x) => (u.roles ?? (u.role ? [u.role] : [])).includes(x));
@@ -155,7 +155,7 @@ export interface MpvToken { id: number; label: string; scope: string; created_at
 
 export interface LiveItem {
   id: number; filename: string; size_bytes: number; first_seen: string; last_growth: string | null; preview: boolean; preview_job: string | null;
-  start_tc: string | null; mode: "copy" | "transcode" | null; viewable_until_s: number; viewable_until_tc: string | null; segments: number;
+  start_tc: string | null; mode: "copy" | "transcode" | null; viewable_until_s: number; viewable_until_tc: string | null; segments: number; selected: boolean;
 }
 export interface LiveDetail extends Omit<LiveItem, "segments"> { segments: { name: string; start: number; end: number }[]; running: boolean; recording_state: string }
 

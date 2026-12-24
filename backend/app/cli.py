@@ -33,4 +33,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    finally:
+        db.close_pool()   # close the pool before Python exits (3.14 reports an error otherwise)

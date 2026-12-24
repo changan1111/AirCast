@@ -44,7 +44,8 @@ export function ReviewModal({ item, onClose, onChanged }: { item: ExportRow; onC
   const [text, setText] = useState(""), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
   useEffect(() => { api<ExportRow>("GET", `/api/exports/${item.id}`).then(setE).catch(() => undefined); }, [item.id]);
 
-  const canReview = hasRole(user, "admin", "approver") && e.review_state === "submitted" && (e as any).submitted_by !== user?.id;
+  const isSubmitter = (e as any).submitted_by === user?.id, isApprover = hasRole(user, "admin", "approver");
+  const canReview = e.review_state === "submitted" && (isSubmitter ? !!user?.approve_own : isApprover);
   const own = e.review_state === "submitted" && !canReview && (e as any).submitted_by === user?.id;
   const act = async (what: "approve" | "reject") => {
     setBusy(true); setErr("");

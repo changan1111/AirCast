@@ -31,11 +31,11 @@ export default function MpvOpen({ rec, chunk, cur, fps }: { rec: Recording; chun
   };
   let box: HTMLInputElement | null = null;
   return (
-    <span style={{ marginLeft: 10 }}>
+    <span style={{ display: "contents" }}>
       <button className="ghost" onClick={openNow} title="Open the original file in mpv at the playhead, to mark exact In/Out there">Open in mpv</button>
       {err && <span className="error" role="alert" style={{ marginLeft: 8 }}>{err}</span>}
       {info && (
-        <div className="pieces" style={{ marginTop: 8 }}>
+        <div className="pieces" style={{ flexBasis: "100%", marginTop: 8 }}>
           <div className="small">If mpv did not open, run this on your PC (it needs the one-time mpv setup, see “My mpv token”):</div>
           <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
             <input className="mono" style={{ flex: 1 }} readOnly value={cmd} ref={(e) => { box = e; }} onFocus={(e) => e.currentTarget.select()} aria-label="mpv command" />

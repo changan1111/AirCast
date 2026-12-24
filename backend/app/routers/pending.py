@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from .. import audit, db, security
 from .. import license as L
+from ..config import get_settings
 from ..media import timecode as T
 
 router = APIRouter(prefix="/api/pending-clips", tags=["pending-clips"])
@@ -42,13 +43,15 @@ def create(body: PendingIn, request: Request, user=Depends(security.require_edit
             except ValueError:
                 raise HTTPException(422, "%s is not a timecode (use HH:MM:SS:FF)" % label)
     with db.conn() as c:
-        r = c.execute("SELECT id, state, filename FROM recordings WHERE id=%s", (body.recording_id,)).fetchone()
+        r = c.execute("SELECT id, state, filename, live_selected FROM recordings WHERE id=%s", (body.recording_id,)).fetchone()
         if not r:
             raise HTTPException(404, "recording not found")
         if r["state"] == "COMPLETE":
             raise HTTPException(409, "this recording is already finished: open it in the editor instead")
         if r["state"] != "UNSTABLE":
             raise HTTPException(409, "this recording cannot be used (%s)" % r["state"])
+        if body.instant and not get_settings().live_record_all and not r["live_selected"]:
+            raise HTTPException(409, "start live recording for this file first: an instant clip is cut from the live capture")
         p = c.execute("INSERT INTO pending_clips(created_by, name, recording_id, in_tc, out_tc, until_end, preset, crop_pos, instant, message) "
                       "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
                       (user["id"], body.name, body.recording_id, body.in_tc.strip(), (body.out_tc or "").strip() or None, body.until_end,

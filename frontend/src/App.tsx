@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import Resizers from "./components/Resizers";
+import HelpBot from "./components/HelpBot";
 import { Link, NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { clearDraft, listDrafts } from "./drafts";
 import { api, hasRole, LicenseInfo } from "./api";
@@ -223,6 +225,8 @@ export default function App() {
             <Route path="*" element={<Navigate to="/" />} />
           </Routes>
         </main>
+        <HelpBot />
+        <Resizers />
       </div>
     </div>
   );

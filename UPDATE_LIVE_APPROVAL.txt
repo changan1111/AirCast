@@ -1,0 +1,27 @@
+AirCast update: choose what to record live + approval setting
+
+1. Stop AirCast completely (make sure nothing still holds port 8000).
+2. Copy these files over your AirCast folder (same paths).
+3. Add to your settings file (.env.windows, .env.mac or .env):
+     AIRCAST_LIVE_RECORD_ALL=off
+     AIRCAST_APPROVED_NEED_DIFFERENT_LOGIN=false
+4. Rebuild and migrate (one new column):
+     Windows: windows\setup_windows.bat
+     Mac:     bash mac/setup_mac.sh
+     Docker:  docker compose up -d --build  (then: docker compose exec api python -m app.cli migrate)
+5. Start AirCast and refresh the browser (Ctrl+F5 / Cmd+Shift+R).
+
+AIRCAST_LIVE_RECORD_ALL
+  on  (default) growing recordings are captured automatically
+  off           press "Start live recording" on the Live screen for each file you want
+  Both are limited to AIRCAST_LIVE_PREVIEW_MAX at a time (default 2).
+
+AIRCAST_APPROVED_NEED_DIFFERENT_LOGIN
+  true  (default) a different approver/admin must approve
+  false           the submitter can approve their own clip (export page, after Submit).
+                  Publishing still needs the approver or admin role.
+
+Mac editor PCs, "Open in mpv" button (run once on EACH Mac, with the mpv folder from this update):
+     bash mpv/install_mac.sh
+  It ends with a test: a box saying the test file cannot be reached means the button works.
+  If macOS asks to access files on a network volume, press Allow. Log: ~/.aircast_mpv/open.log

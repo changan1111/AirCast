@@ -26,21 +26,69 @@ def _item(r):
     return {"id": r["id"], "filename": r["filename"], "size_bytes": r["size_bytes"], "first_seen": r["recorded_at"],
             "last_growth": r["last_change_seen_at"], "preview": r["job_state"] in ("queued", "running"), "preview_job": r["job_state"],
             "start_tc": st.get("start_tc"), "mode": st.get("mode"), "viewable_until_s": st.get("viewable_until_s", 0),
-            "viewable_until_tc": st.get("viewable_until_tc"), "segments": len(st.get("segments", []))}
+            "viewable_until_tc": st.get("viewable_until_tc"), "segments": len(st.get("segments", [])), "selected": r["live_selected"]}
 
 
 @router.get("")
 def list_live(user=Depends(security.require_user)):
     with db.conn() as c:
-        rows = c.execute("SELECT r.id, r.filename, r.size_bytes, r.recorded_at, r.last_change_seen_at, j.state AS job_state FROM recordings r " + JOB +
+        rows = c.execute("SELECT r.id, r.filename, r.size_bytes, r.recorded_at, r.last_change_seen_at, r.live_selected, j.state AS job_state FROM recordings r " + JOB +
                          "WHERE r.state='UNSTABLE' ORDER BY r.id DESC LIMIT 50").fetchall()
-    return {"items": [_item(r) for r in rows], "enabled": get_settings().live_preview_enabled}
+    s = get_settings()
+    return {"items": [_item(r) for r in rows], "enabled": s.live_preview_enabled, "record_all": s.live_record_all}
+
+
+def _selectable():
+    s = get_settings()
+    if not s.live_preview_enabled:
+        raise HTTPException(409, "live recording is switched off (AIRCAST_LIVE_PREVIEW_ENABLED)")
+    if s.live_record_all:
+        raise HTTPException(409, "every recording is captured automatically (AIRCAST_LIVE_RECORD_ALL=on)")
+    return s
+
+
+@router.post("/{rid}/start")
+def start(rid: int, request: Request, user=Depends(security.require_editor), _lic=Depends(L.require_licensed)):
+    """Selection mode: begin the live capture of one chosen recording."""
+    s = _selectable()
+    with db.conn() as c:
+        c.execute("SELECT pg_advisory_xact_lock(hashtextextended('live-select', 0))")   # two people cannot take the last slot together
+        r = c.execute("SELECT id, state, filename FROM recordings WHERE id=%s", (rid,)).fetchone()
+        if not r:
+            raise HTTPException(404, "recording not found")
+        if r["state"] != "UNSTABLE":
+            raise HTTPException(409, "this recording is not being written")
+        job = c.execute("SELECT state, cancel_requested FROM jobs WHERE dedupe_key=%s AND state IN ('queued','running')", ("live:%d" % rid,)).fetchone()
+        if job and job["cancel_requested"]:
+            raise HTTPException(409, "still stopping: try again in a few seconds")
+        if not job:
+            n = c.execute("SELECT count(*) AS n FROM jobs WHERE type='livepreview' AND state IN ('queued','running')").fetchone()["n"]
+            if n >= s.live_preview_max:
+                raise HTTPException(409, "already recording %d (the limit): stop one first" % n)
+        c.execute("UPDATE recordings SET live_selected=true WHERE id=%s", (rid,))
+        jobs.enqueue(c, "livepreview", {"recording_id": rid}, priority=20, dedupe_key="live:%d" % rid, created_by=user["id"], max_attempts=3)
+        audit.log(c, "live.started", user=user, target_type="recording", target_id=rid, ip=security.client_ip(request), detail={"recording": r["filename"]})
+    return {"result": "started"}
+
+
+@router.post("/{rid}/stop")
+def stop(rid: int, request: Request, user=Depends(security.require_editor)):
+    """Selection mode: stop the live capture. What was captured so far stays viewable."""
+    _selectable()
+    with db.conn() as c:
+        r = c.execute("UPDATE recordings SET live_selected=false WHERE id=%s RETURNING filename", (rid,)).fetchone()
+        if not r:
+            raise HTTPException(404, "recording not found")
+        for j in c.execute("SELECT id FROM jobs WHERE dedupe_key=%s AND state IN ('queued','running')", ("live:%d" % rid,)).fetchall():
+            jobs.cancel(c, j["id"])
+        audit.log(c, "live.stopped", user=user, target_type="recording", target_id=rid, ip=security.client_ip(request), detail={"recording": r["filename"]})
+    return {"result": "stopped"}
 
 
 @router.get("/{rid}")
 def one(rid: int, user=Depends(security.require_user)):
     with db.conn() as c:
-        r = c.execute("SELECT r.id, r.filename, r.size_bytes, r.recorded_at, r.last_change_seen_at, r.state, j.state AS job_state FROM recordings r " + JOB +
+        r = c.execute("SELECT r.id, r.filename, r.size_bytes, r.recorded_at, r.last_change_seen_at, r.state, r.live_selected, j.state AS job_state FROM recordings r " + JOB +
                       "WHERE r.id=%s", (rid,)).fetchone()
     if not r:
         raise HTTPException(404, "recording not found")

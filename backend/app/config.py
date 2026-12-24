@@ -57,6 +57,8 @@ class Settings(BaseSettings):
     # --- view-only live preview of a recording still being written (never used to cut the original) + instant clips from its capture ---
     live_preview_enabled: bool = True
     live_promote_proxy: bool = True            # when a captured recording is finished, use the capture as its preview if it matches the file exactly (else the preview is built from the original as before). The preview is then the capture's size (360p in copy mode, live_preview_height in transcode mode)
+    live_record_all: bool = True               # on = every growing recording is captured (up to live_preview_max). off = only those chosen on the Live screen
+    approved_need_different_login: bool = True # true = the submitter cannot approve their own clip. false = the submitter may approve it directly
     live_preview_max: int = 2                  # recordings previewed at once (each one is a steady read of the file plus one FFmpeg)
     live_capture_mode: str = "auto"            # auto: keep the ORIGINAL picture (copy) when that is frame-exact, else re-encode. copy | transcode to force
     live_preview_segment_s: int = 4

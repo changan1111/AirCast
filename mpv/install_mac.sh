@@ -43,6 +43,7 @@ cat > "$DIR/open.sh" <<'SCRIPT'
 ROOT="__ROOT__"
 MPV="__MPV__"
 url="$1"
+echo "$(date) $url" >> "$HOME/.aircast_mpv/open.log"
 rel="${url#*rel=}"; rel="${rel%%&*}"
 rel="$(printf '%b' "${rel//%/\\x}")"
 t=0
@@ -55,7 +56,7 @@ if [ ! -f "$file" ]; then
   osascript -e "display dialog \"The file cannot be reached from this Mac:\n$file\n\nCheck that $ROOT is connected in Finder.\" buttons {\"OK\"} with title \"AirCast\""
   exit 1
 fi
-nohup "$MPV" --pause --start="$t" "$file" >/dev/null 2>&1 &
+nohup "$MPV" --pause --start="$t" "$file" >> "$HOME/.aircast_mpv/open.log" 2>&1 &
 SCRIPT
 sed -i '' -e "s|__ROOT__|$NAS_ROOT|" -e "s|__MPV__|$MPV|" "$DIR/open.sh"
 chmod +x "$DIR/open.sh"
@@ -71,6 +72,10 @@ PL="$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" "$PL"
 /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string aircast-mpv" "$PL"
 /usr/libexec/PlistBuddy -c "Add :LSUIElement bool true" "$PL" 2>/dev/null || true
+/usr/libexec/PlistBuddy -c "Add :CFBundleIdentifier string local.aircast.mpv" "$PL" 2>/dev/null || /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier local.aircast.mpv" "$PL"
+# Changing Info.plist breaks the signature osacompile made, and macOS then refuses to start the app: sign it again.
+xattr -cr "$APP"
+codesign --force --deep --sign - "$APP"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP"
 
 echo ""
@@ -79,3 +84,5 @@ echo "  mpv:      $MPV"
 echo "  settings: $CONF/script-opts/aircast.conf"
 if [ -z "$TOKEN" ]; then echo "  Add your token to that file (token=...) before you send pieces."; fi
 echo "In AirCast, press 'Open in mpv' in the editor. The first time, the browser asks to allow it: choose to always allow."
+echo "Testing the link now: a box saying the test file cannot be reached means it works."
+open "aircast-mpv://open?rel=aircast_link_test.mov&t=0"

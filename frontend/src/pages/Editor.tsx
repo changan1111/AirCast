@@ -482,6 +482,7 @@ export default function Editor() {
     <>
       <div className="btnrow" style={{ flexWrap: "wrap", alignItems: "center", marginBottom: 6 }}>
         <button className="ghost" onClick={() => boxRef.current?.requestFullscreen?.()} title="Full screen (Esc to leave)">⛶ Full screen</button>
+        <MpvOpen rec={rec} chunk={chunk} cur={cur} fps={fv} />
       </div>
       <div className="transport" data-tour="transport">
         <button onClick={() => seekAbs(cur - Math.round(fv))} title="Back 1 second (Shift+←)">⏪ 1s</button>
@@ -533,7 +534,7 @@ export default function Editor() {
       {restored && (
         <div className="okbox">✎ Your marks and settings from your earlier visit to this recording were restored.{" "}
           <button onClick={startFresh}>Start fresh</button>{" "}<button onClick={() => setRestored(false)}>Keep</button></div>)}
-      <div className="crumbs"><Link to="/recordings">‹ Recordings</Link> / <b>{rec.filename}</b>{tl.chunks.length > 1 && <span className="muted"> · continuous with {tl.chunks.length - 1} neighbouring chunk(s)</span>}<MpvOpen rec={rec} chunk={chunk} cur={cur} fps={fv} /></div>
+      <div className="crumbs"><Link to="/recordings">‹ Recordings</Link> / <b>{rec.filename}</b>{tl.chunks.length > 1 && <span className="muted"> · continuous with {tl.chunks.length - 1} neighbouring chunk(s)</span>}</div>
       <MpvStaged recId={Number(id)} pieces={pieces} setPieces={setPieces} reserved={currentPiece ? 1 : 0} onDone={(text) => setMsg({ ok: true, text })} />
       {tl.warnings.map((w, i) => <div key={i} className="warnbox">⚠ {w.side === "before" ? "Previous" : "Next"} recording is not continuous with this one: {w.message}. Clips cannot cross that point.</div>)}
       {!tl.has_timecode && <div className="warnbox">This recording has no timecode; times shown are relative to the start of the file and chunk continuity cannot be verified.</div>}

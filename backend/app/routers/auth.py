@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from .. import audit, db, security
+from ..config import get_settings
 from ..schemas import LoginIn, PasswordChangeIn
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -8,7 +9,8 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 def _user_out(u):
     return {"id": u["id"], "username": u["username"], "display_name": u["display_name"], "role": u["role"], "roles": list(u["roles"]),
-            "must_change_password": u.get("must_change_password", False)}
+            "must_change_password": u.get("must_change_password", False),
+            "approve_own": not get_settings().approved_need_different_login}
 
 
 @router.post("/login")
