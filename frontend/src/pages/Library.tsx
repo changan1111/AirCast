@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import CardSkim from "../components/CardSkim";
 import { EmptyState, Skel, SkelRows } from "../components/States";
 import { listDrafts } from "../drafts";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -118,6 +119,7 @@ export default function Library() {
       <div key={r.id} className={`thumbcard ${ok ? "click" : "dim"}`} tabIndex={ok ? 0 : undefined} role={ok ? "link" : undefined} aria-label={ok ? `Open ${r.filename}` : undefined} onKeyDown={onKey(r)} onMouseEnter={() => prefetch(r)} onMouseLeave={cancelPrefetch} onClick={() => openRec(r)} title={r.state_reasons?.join("; ")}>
         <div className="thumbimg" style={{ background: tint(r.id) }}>
           {r.proxy_status === "ready" && <img src={`/api/recordings/${r.id}/thumbnail`} loading="lazy" alt="" />}
+          {ok && r.proxy_status === "ready" && <CardSkim id={r.id} />}
           {ok && <span className="thumbplay" aria-hidden="true"><Icon name="play" /></span>}
           <span className={`thumbbadge ${tone === "ok" ? "" : tone}`}>{LABEL[r.state]}</span>
           {note && <span className="thumbnote">{note}</span>}

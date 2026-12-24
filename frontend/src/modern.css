@@ -1,0 +1,42 @@
+/* Video-first look. Loaded after theme.css; remove the import in main.tsx to go back. */
+
+/* 1. video first: more width for the picture, controls beneath it */
+@media (min-width:1001px) { .stage { grid-template-columns:minmax(0,1fr) 300px; } }
+main { max-width:none; }
+.videobox { width:100%; max-width:calc(78vh * 16 / 9); margin-inline:auto; }
+.livecard video { max-height:70vh !important; background:#000; border-radius:var(--radius); }
+
+/* 2. dark surfaces (dark is now the default) */
+html[data-theme="dark"] { --bg:#090e19; --panel:#121a2b; --card:#121a2b; --surface:#172136; }
+
+/* 3. compact headings and an icon-only menu */
+main { padding-top:20px; }
+.page-head { margin-bottom:12px; }
+.page-head h2 { font-size:22px; }
+.page-sub { font-size:13px; margin-top:2px; }
+button.rail-toggle { display:none; }
+@media (min-width:901px) {
+  button.rail-toggle { display:inline-flex; position:fixed; left:calc(var(--nav-w) - 12px); top:64px; z-index:32; width:24px; height:24px; min-height:0; padding:0; border-radius:50%; }
+  html[data-rail] { --nav-w:72px !important; }
+  html[data-rail] .side-grip { display:none; }
+  html[data-rail] .sidebar { padding-inline:10px; }
+  html[data-rail] .sidebar .nl, html[data-rail] .sidebar .sb-brand span, html[data-rail] .sidebar .uname, html[data-rail] .sidebar .sb-ver, html[data-rail] .sidebar .sb-resume { display:none; }
+  html[data-rail] .sidebar .sb-brand { font-size:0; justify-content:center; padding-inline:0; }
+  html[data-rail] .sb-nav a { justify-content:center; padding-inline:0; }
+  html[data-rail] .sb-nav a .pill { position:absolute; top:2px; right:2px; margin:0; }
+  html[data-rail] .sb-user { justify-content:center; padding:0; }
+  html[data-rail] .sb-tools { flex-direction:column; }
+  html[data-rail] .sidebar .sb-tools .helpwrap { flex:none; }
+  html[data-rail] .sb-foot .helpbtn { width:36px; height:36px; padding:0; justify-content:center; font-size:0; }
+  html[data-rail] .sb-foot .helpbtn .q { font-size:13px; }
+  html[data-rail] .sidebar .helpmenu { position:fixed; left:76px; bottom:12px; width:260px; }
+}
+
+/* 4. denser cards with hover preview (a dragged card size still wins) */
+.thumbgrid { grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:14px; }
+.thumbmeta { padding:9px 12px 11px; }
+.thumbname { font-size:14.5px; }
+.thumbsub { font-size:12.5px; }
+.cardskim { position:absolute; inset:0; z-index:1; }
+.cardskim video { width:100%; height:100%; object-fit:cover; display:block; }
+.thumbcard .thumbimg:has(video) .thumbplay { display:none; }

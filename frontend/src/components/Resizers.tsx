@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
 /* Drag to size: the side menu (its right edge) and cards (bottom-right corner). Saved per browser; double-click resets. */
 const KEYS = ["--nav-w", "--card-w", "--thumb-h"] as const;
@@ -42,6 +42,9 @@ function restoreCols() {
 }
 
 export default function Resizers() {
+  // Icon-only menu by default; the round arrow opens it. Remembered per browser.
+  const [rail, setRail] = useState(() => { try { return localStorage.getItem("rail") !== "0"; } catch { return true; } });
+  useEffect(() => { root().toggleAttribute("data-rail", rail); try { localStorage.setItem("rail", rail ? "1" : "0"); } catch { /* storage blocked */ } return () => { root().removeAttribute("data-rail"); }; }, [rail]);
   useEffect(() => {
     for (const k of KEYS) { try { const v = Number(localStorage.getItem("size" + k)); if (v) put(k, v); } catch { /* storage blocked */ } }
     restoreCols();
@@ -74,6 +77,9 @@ export default function Resizers() {
     window.addEventListener("pointerdown", down, true); window.addEventListener("click", click, true); window.addEventListener("dblclick", dbl, true);
     return () => { seen.disconnect(); window.removeEventListener("pointerdown", down, true); window.removeEventListener("click", click, true); window.removeEventListener("dblclick", dbl, true); };
   }, []);
-  return <div className="side-grip" title="Drag to resize the menu. Double-click to reset." onDoubleClick={() => put("--nav-w", null)}
-    onPointerDown={(e) => { e.preventDefault(); const w = document.getElementById("sidebar")?.offsetWidth ?? 256; drag(e, (dx) => put("--nav-w", clamp(w + dx, 190, 420))); }} />;
+  return (<>
+    <button className="rail-toggle" onClick={() => setRail(!rail)} title={rail ? "Show menu names" : "Icons only"} aria-label={rail ? "Show menu names" : "Icons only"}>{rail ? "›" : "‹"}</button>
+    <div className="side-grip" title="Drag to resize the menu. Double-click to reset." onDoubleClick={() => put("--nav-w", null)}
+    onPointerDown={(e) => { e.preventDefault(); const w = document.getElementById("sidebar")?.offsetWidth ?? 256; drag(e, (dx) => put("--nav-w", clamp(w + dx, 190, 420))); }} />
+  </>);
 }
