@@ -73,3 +73,21 @@ html[data-cardw] .thumbgrid { grid-template-columns:repeat(auto-fill,min(var(--c
 .thumbgrid .thumbcard::after { content:""; position:absolute; right:3px; bottom:3px; width:11px; height:11px; cursor:nwse-resize; z-index:4; background:linear-gradient(135deg,transparent 45%,var(--muted) 45% 55%,transparent 55% 70%,var(--muted) 70% 80%,transparent 80%); }
 .tablewrap { resize:both; min-width:min(360px,100%); min-height:160px; }
 .tablewrap[style*="height"] { max-height:none; }
+
+/* tables fit the screen and wrap; columns can be dragged */
+.tablewrap > table.grid { width:100%; min-width:0; }
+.grid td, .grid td.nw, .grid th { white-space:normal; }
+.grid td.loc { width:auto; min-width:140px; max-width:320px; }
+.grid td { overflow-wrap:anywhere; }
+.grid thead th::after { content:""; position:absolute; top:8px; bottom:8px; right:2px; width:2px; background:var(--line-strong); cursor:col-resize; }
+.grid thead th:hover::after { background:var(--accent); }
+@media (max-width:1100px) { .grid thead th { position:relative; } }
+table.grid[data-cols] { table-layout:fixed; min-width:0 !important; }
+table.grid[data-cols] th, table.grid[data-cols] td { min-width:0; max-width:none; overflow:hidden; white-space:normal; overflow-wrap:anywhere; }
+
+/* Today's files: an icon until opened */
+button.pane-fab { position:fixed; right:18px; bottom:84px; z-index:40; width:54px; height:54px; border-radius:50%; font-size:22px; background:var(--panel); box-shadow:var(--shadow-lg); }
+.pane-fab .pill { position:absolute; top:-2px; right:-4px; margin:0; }
+.libsplit:has(> .pane-fab) { grid-template-columns:minmax(0,1fr); }
+.manualpane .mphead { align-items:center; gap:8px; }
+.manualpane .mphead b { margin-right:auto; }

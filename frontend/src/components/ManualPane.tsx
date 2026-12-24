@@ -24,6 +24,10 @@ export default function ManualPane({ onChanged }: { onChanged: () => void }) {
   const [pick, setPick] = useState<Set<string>>(new Set());
   const [err, setErr] = useState(""), [msg, setMsg] = useState(""), [busy, setBusy] = useState(false);
 
+  // Closed by default, so the list and cards get the full width; remembered per browser.
+  const [open, setOpen] = useState(() => { try { return localStorage.getItem("todayOpen") === "1"; } catch { return false; } });
+  const show = (v: boolean) => { setOpen(v); try { localStorage.setItem("todayOpen", v ? "1" : "0"); } catch { /* storage blocked */ } };
+
   const load = async () => {
     try { setD(await api<Today>("GET", "/api/recordings/manual/today")); setErr(""); }
     catch (e: any) { setErr(e.message || "could not list today's files"); }
@@ -52,11 +56,18 @@ export default function ManualPane({ onChanged }: { onChanged: () => void }) {
     setBusy(false);
   };
 
+  if (!open) return (
+    <button className="pane-fab" onClick={() => show(true)} title={`Today's files (${items.length})`} aria-label={`Show today's files, ${pickable.length} can be chosen`}>
+      📂{pickable.length > 0 && <span className="pill">{pickable.length}</span>}
+    </button>
+  );
+
   return (
     <aside className="manualpane" aria-label="Today's files">
       <div className="mphead">
         <b>Today&rsquo;s files</b>
         <span className="muted small">{items.length} on the NAS</span>
+        <button className="ghost" onClick={() => show(false)} title="Close" aria-label="Close today's files">✕</button>
       </div>
       <div className="muted small" style={{ marginBottom: 8 }}>Manual mode: nothing new is indexed or previewed until you tick it here.</div>
       <div className="mpbar">
