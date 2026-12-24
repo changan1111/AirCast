@@ -9,6 +9,7 @@ import { fmtDuration, framesToTc, fpsValue, tcToAbsolute } from "../timecode";
 import { clearDraft, draftKey } from "../drafts";
 import ChunkDialog from "../components/ChunkDialog";
 import FrameStrip from "../components/FrameStrip";
+import AssetLibrary from "../components/AssetLibrary";
 import MpvOpen from "../components/MpvOpen";
 import MpvStaged from "../components/MpvStaged";
 
@@ -530,6 +531,8 @@ export default function Editor() {
   );
 
   return (
+    <div className="workspace">
+    <AssetLibrary current={Number(id)} marks={{ inF, outF }} />
     <div className="editor">
       {restored && (
         <div className="okbox">✎ Your marks and settings from your earlier visit to this recording were restored.{" "}
@@ -557,12 +560,14 @@ export default function Editor() {
       {notReady.length > 0 && <div className="warnbox">Preview files for {notReady.map((c) => c.filename).join(", ")} are not ready yet (frame counts are verified while they are built). <button onClick={requestProxies}>Prepare now</button></div>}
 
       <LayoutPicker preset={preset} twoClips={twoClips} onPick={(p, two) => { setPreset(p); if (two !== undefined) setTwoClips(two); }} />
-      <div className="stage">
+      <div className={useB ? "stage dual" : "stage"}>
         {stackish
-          ? <div className="leftcol">
-              <div className="clabel">{useB ? "Top clip (A)" : "Clip (A)"}</div>
-              {videoA}
-              {controlsA}
+          ? <div className={useB ? "leftcol duo" : "leftcol"}>
+              <div className="leftcol">
+                <div className="clabel">{useB ? "Video A" : "Clip (A)"}</div>
+                {videoA}
+                {controlsA}
+              </div>
               {useB && <ClipBPlayer b={clipB} setB={setClipB} bref={bref} ctl={bctl} />}
             </div>
           : <div className="leftcol">
@@ -624,6 +629,7 @@ export default function Editor() {
           <p className="muted small">The clip is cut from the original recording (not from this preview). You will review the result before anything is published.</p>
         </div>
       </div>
+    </div>
     </div>
   );
 }

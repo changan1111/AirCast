@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, Recording, StackConfig, Timeline } from "../api";
+import { api, Chunk, Recording, StackConfig, Timeline } from "../api";
+import FrameStrip from "./FrameStrip";
+import MpvOpen from "./MpvOpen";
 import { framesToTc, fpsValue } from "../timecode";
 
 const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
@@ -55,6 +57,14 @@ export function ClipBPlayer({ b, setB, bref, ctl }: PlayerProps) {
   const [q, setQ] = useState(""), [results, setResults] = useState<Recording[]>([]), [err, setErr] = useState("");
   const [picking, setPicking] = useState(!b);
   const barRef = useRef<HTMLDivElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [recB, setRecB] = useState<Recording | null>(null);      // needed by "Open in mpv"
+  useEffect(() => {
+    let alive = true;
+    setRecB(null);
+    if (b) api<Recording>("GET", `/api/recordings/${b.rid}`).then((r) => { if (alive) setRecB(r); }).catch(() => { /* the mpv button stays hidden */ });
+    return () => { alive = false; };
+  }, [b?.rid]);   // eslint-disable-line react-hooks/exhaustive-deps
   const tcB = (n: number | null) => (n === null || !b ? "—" : framesToTc(n, { num: b.fpsNum, den: b.fpsDen }, false));
 
   useEffect(() => {
@@ -101,7 +111,7 @@ export function ClipBPlayer({ b, setB, bref, ctl }: PlayerProps) {
 
   return (
     <div className="bblock">
-      <div className="clabel">Bottom clip (B){b && !picking ? <> · <span className="muted">{b.filename}</span> <button onClick={() => setPicking(true)}>Change clip</button></> : null}</div>
+      <div className="clabel">Video B{b && !picking ? <> · <span className="muted bname" title={b.filename}>{b.filename}</span> <button onClick={() => setPicking(true)}>Change clip</button></> : null}</div>
       {picking && (<>
         <input placeholder="Search your recordings for the bottom clip…" value={q} onChange={(e) => setQ(e.target.value)} />
         <div className="stkresults">{results.map((r) => (
@@ -109,16 +119,21 @@ export function ClipBPlayer({ b, setB, bref, ctl }: PlayerProps) {
         {err && <div className="error">{err}</div>}
       </>)}
       {b && (b.proxyReady ? (<>
-        <div className="videobox" style={{ aspectRatio: String(b.aspect || 16 / 9) }}>
+        <div className="videobox" ref={boxRef} style={{ aspectRatio: String(b.aspect || 16 / 9) }}>
           <video ref={bref} key={`${b.rid}-${b.gen}`} src={`/api/recordings/${b.rid}/proxy?g=${b.gen}`} preload="auto" playsInline
             onLoadedMetadata={() => ctl.seek(b.chunkStart)} onClick={() => { const v = bref.current; if (v) (v.paused ? v.play() : v.pause()); }} />
           <div className="overlay mono">{tcB(ctl.cur)}</div>
+        </div>
+        <div className="btnrow" style={{ flexWrap: "wrap", alignItems: "center", marginBottom: 6 }}>
+          <button className="ghost" onClick={() => boxRef.current?.requestFullscreen?.()} title="Full screen (Esc to leave)">⛶ Full screen</button>
+          {recB && recB.id === b.rid && <MpvOpen key={b.rid} rec={recB} chunk={{ recording_id: b.rid, start: b.chunkStart } as Chunk} cur={ctl.cur} fps={ctl.fps} />}
         </div>
         <div className="transport">
           <button onClick={() => ctl.seek(ctl.cur - fps1)}>⏪ 1s</button><button onClick={() => ctl.seek(ctl.cur - 1)}>◀ 1f</button>
           <button className="primary" onClick={() => { const v = bref.current; if (v) (v.paused ? v.play() : v.pause()); }}>▶ Play / ❚❚</button>
           <button onClick={() => ctl.seek(ctl.cur + 1)}>1f ▶</button><button onClick={() => ctl.seek(ctl.cur + fps1)}>1s ⏩</button>
           <span className="spacer" /><span className="mono big">{tcB(ctl.cur)}</span>
+          <span className="muted"> frame {ctl.cur - b.chunkStart} of {b.nFrames}</span>
         </div>
         <div className="timeline" ref={barRef} onPointerDown={(e) => { (e.target as HTMLElement).setPointerCapture?.(e.pointerId); scrub(e); }} onPointerMove={(e) => e.buttons === 1 && scrub(e)}>
           {marksOk && <div className="range" style={{ left: pct(b.inF!), width: `${((b.outF! + 1 - b.inF!) / b.nFrames) * 100}%` }} />}
@@ -126,6 +141,7 @@ export function ClipBPlayer({ b, setB, bref, ctl }: PlayerProps) {
           {b.outF !== null && <div className="mark out" style={{ left: pct(b.outF + 1) }} />}
           <div className="playhead" style={{ left: pct(ctl.cur) }} />
         </div>
+        <FrameStrip key={b.rid} rid={b.rid} gen={b.gen} startFrame={b.chunkStart} nFrames={b.nFrames} fps={ctl.fps} cur={ctl.cur} tc={tcB} onPick={(abs) => ctl.seek(abs)} />
         <div className="marks">
           <div><button onClick={() => setB({ ...b, inF: ctl.cur })}>Set In</button> <span className="mono">{tcB(b.inF)}</span> <button disabled={b.inF === null} onClick={() => b.inF !== null && ctl.seek(b.inF)}>Go</button></div>
           <div><button onClick={() => setB({ ...b, outF: ctl.cur })}>Set Out</button> <span className="mono">{tcB(b.outF)}</span> <button disabled={b.outF === null} onClick={() => b.outF !== null && ctl.seek(b.outF)}>Go</button></div>

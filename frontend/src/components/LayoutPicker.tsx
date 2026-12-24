@@ -1,3 +1,5 @@
+import { useRef } from "react";
+
 export type Preset = "landscape" | "vertical" | "square" | "stacked" | "side" | "sideleft";
 
 interface Opt {
@@ -27,7 +29,14 @@ const LABEL = { a: "A", b: "B", t: "Aa", v: "" };
 /** Radio cards: a small drawing of each screen layout with its size and what it is for. Picking one sets the format (and, for the news layouts, one or two clips). */
 export default function LayoutPicker({ preset, twoClips, onPick }: { preset: Preset; twoClips: boolean; onPick: (preset: Preset, two?: boolean) => void }) {
   const groups = Array.from(new Set(LAYOUTS.map((l) => l.group)));
-  return (
+  const dlg = useRef<HTMLDialogElement>(null);
+  const cur = LAYOUTS.find((l) => l.preset === preset && (l.two === undefined || l.two === twoClips));
+  return (<>
+    <div className="layoutbar">
+      <span>Layout: <b>{cur?.title}</b> <span className="muted small">{cur?.spec}</span></span>
+      <button onClick={() => dlg.current?.showModal()}>Change layout</button>
+    </div>
+    <dialog ref={dlg} className="layoutdlg" aria-label="Choose a screen layout">
     <div className="layoutpick" role="radiogroup" aria-label="Screen layout">
       {groups.map((g) => (
         <div key={g} className="lpgroup">
@@ -36,7 +45,7 @@ export default function LayoutPicker({ preset, twoClips, onPick }: { preset: Pre
             {LAYOUTS.filter((l) => l.group === g).map((l) => {
               const on = l.preset === preset && (l.two === undefined || l.two === twoClips);
               return (
-                <label key={l.id} className={"lpcard" + (on ? " on" : "")}>
+                <label key={l.id} className={"lpcard" + (on ? " on" : "")} onClick={(e) => { if (e.detail > 0) dlg.current?.close(); }}>
                   <input type="radio" name="screenlayout" checked={on} onChange={() => onPick(l.preset, l.two)} />
                   <svg viewBox={`0 0 ${l.w} ${l.h}`} width={l.w * 1.3} height={l.h * 1.3} aria-hidden="true">
                     <rect x={0} y={0} width={l.w} height={l.h} fill="#dbe5f6" />
@@ -54,5 +63,7 @@ export default function LayoutPicker({ preset, twoClips, onPick }: { preset: Pre
           </div>
         </div>))}
     </div>
-  );
+    <button onClick={() => dlg.current?.close()}>Close</button>
+    </dialog>
+  </>);
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import Resizers from "./components/Resizers";
 import HelpBot from "./components/HelpBot";
-import { Link, NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { Link, NavLink, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { clearDraft, listDrafts } from "./drafts";
 import { api, hasRole, LicenseInfo } from "./api";
 import { useAuth } from "./auth";
@@ -140,6 +140,12 @@ function LicenseBanner({ isAdmin }: { isAdmin: boolean }) {
 const TITLES: [RegExp, string][] = [[/^\/$/, "Home"], [/^\/recordings/, "Recordings"], [/^\/rec\//, "Clip editor"], [/^\/live/, "Live"], [/^\/exports\/[^/]+/, "Export"], [/^\/exports/, "Exports"], [/^\/review/, "Review"], [/^\/calendar/, "Calendar"], [/^\/performance/, "Performance"], [/^\/monitor/, "Monitor"], [/^\/mpv/, "My mpv token"], [/^\/admin/, "Admin"]];
 const pageTitle = (path: string) => TITLES.find(([re]) => re.test(path))?.[1] || "";
 
+/** A fresh editor for each recording, so marks never carry over when switching from the library. */
+function EditorRoute() {
+  const { id } = useParams();
+  return <Editor key={id} />;
+}
+
 export default function App() {
   const { user, loading, logout } = useAuth();
   const [forceDone, setForceDone] = useState(false);
@@ -211,7 +217,7 @@ export default function App() {
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/recordings" element={<Library />} />
-            <Route path="/rec/:id" element={<Editor />} />
+            <Route path="/rec/:id" element={<EditorRoute />} />
             <Route path="/live" element={<Live />} />
             {hasRole(user, "admin", "editor") && <Route path="/mpv" element={<MpvTokenPage />} />}
             <Route path="/pending" element={<Navigate to="/live" replace />} />
